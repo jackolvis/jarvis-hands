@@ -13,15 +13,15 @@
 html,body{margin:0;height:100%;overflow:hidden;touch-action:none;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;user-select:none}
 h1,h2,h3,.title,button{font-family:"Chakra Petch",Inter,sans-serif}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);filter:brightness(.5) saturate(.55) contrast(1.05)}
-#holo,#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-#holo{z-index:2;display:none}
+#holo,#range,#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#holo,#range{z-index:2;display:none}
 #panes{position:fixed;inset:0;z-index:3;pointer-events:none}
 #lamps{position:fixed;inset:0;z-index:3;display:none}
 #fx{z-index:6}
-body[data-mode=holo] #holo{display:block}
+body[data-mode=holo] #holo,body[data-mode=range] #range{display:block}
 body[data-mode=lights] #lamps{display:block}
 body:not([data-mode=work]) #panes,body:not([data-mode=work]) #trash{display:none}
-body:not([data-mode=holo]) #holoUi,body:not([data-mode=game]) #gameUi,body:not([data-mode=lights]) #lightUi{display:none}
+body:not([data-mode=holo]) #holoUi,body:not([data-mode=game]) #gameUi,body:not([data-mode=lights]) #lightUi,body:not([data-mode=range]) #rangeUi{display:none}
 
 header{position:fixed;top:0;left:0;right:0;z-index:7;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:linear-gradient(rgba(3,10,16,.85),rgba(3,10,16,0))}
 .brand{font:600 20px "Chakra Petch",sans-serif;letter-spacing:.04em;color:var(--cy);margin-right:8px}
@@ -75,7 +75,8 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
 #seqTimer{width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}#seqTimer i{display:block;height:100%;width:0;background:var(--or)}
 #holoUi{bottom:16px;right:16px;display:flex;gap:10px;align-items:center}
 #holoName{min-width:150px;text-align:center;font:600 17px "Chakra Petch",sans-serif;color:var(--cy)}
-#gameUi{top:76px;right:16px;min-width:200px;text-align:right}
+#gameUi,#rangeUi{top:76px;right:16px;min-width:200px;text-align:right}
+#rangeUi .big{color:var(--or)}#rangeMsg{margin:6px 0 10px;color:var(--dim);font-size:13.5px}
 #gameUi .big{color:var(--cy)}
 #gameMsg{margin:6px 0 10px;color:var(--dim);font-size:13.5px}
 
@@ -90,7 +91,7 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 @media(max-width:700px){#stat{display:none}.brand{font-size:17px}header{padding:8px 10px;gap:6px}header button{padding:0 11px;font-size:14px}
  #hint{left:8px;right:8px;bottom:8px;max-width:none;font-size:12.5px;padding:8px 10px}
- #lightUi,#gameUi{top:118px}#lightUi{width:calc(100% - 16px);gap:6px;padding:10px}#lightUi button{min-height:40px;padding:0 12px}.stage{padding:6px 8px;font-size:12.5px}
+ #lightUi,#gameUi,#rangeUi{top:118px}#lightUi{width:calc(100% - 16px);gap:6px;padding:10px}#lightUi button{min-height:40px;padding:0 12px}.stage{padding:6px 8px;font-size:12.5px}
  #hint.min{left:auto;width:44px;height:44px;padding:0;display:grid;place-items:center;font-size:18px}#holoUi{bottom:auto;top:118px;right:8px}#trash{width:76px;height:76px;bottom:118px;right:12px}
  .big{font-size:38px}.lamp{width:96px;margin:-48px 0 0 -48px}.bulb{width:58px;height:58px}}
 </style>
@@ -98,6 +99,7 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
 <body data-mode="work">
 <video id="cam" playsinline muted></video>
 <canvas id="holo"></canvas>
+<canvas id="range"></canvas>
 <div id="panes"></div>
 <div id="lamps"></div>
 <div id="trash">TRASH</div>
@@ -110,6 +112,7 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
     <button data-mode="holo" data-pinch>Hologram</button>
     <button data-mode="lights" data-pinch>Lights</button>
     <button data-mode="game" data-pinch>Orb Strike</button>
+    <button data-mode="range" data-pinch>Target Range</button>
   </nav>
   <div id="stat"><span id="fps">– fps</span><span id="handCount">0 hands</span><span>mic</span><div id="mic"><i></i></div></div>
 </header>
@@ -126,6 +129,12 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
   <button id="holoPrev" data-pinch>◀</button>
   <span id="holoName">Arc reactor</span>
   <button id="holoNext" data-pinch>▶</button>
+</div>
+
+<div id="rangeUi" class="panel">
+  <div class="big" id="rScore">0</div>
+  <div id="rangeMsg">Free play. Start a round to post a score.</div>
+  <button id="rangeStart" data-pinch>Start · 45 s</button>
 </div>
 
 <div id="gameUi" class="panel">
@@ -153,6 +162,10 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 const CFG = {
   pinchOn: 0.28, pinchOff: 0.42,   // thumb–index distance ÷ palm size (3D)
   pinchFrames: 2,                  // frames a pinch must hold before it counts
+  hammerDown: 0.38, hammerUp: 0.55, // finger gun: thumb tip–hand distance ÷ palm size that fires / re-cocks
+  aimGain: 1.0,                    // how strongly the finger's tilt steers the beam
+  fireLag: 7,                      // shots use the aim from this many frames earlier, before the thumb jerked it
+  aimMode: 'finger',               // 'finger' = aim along the finger in 3D, 'tip' = straight out from the fingertip (A key switches)
   pullApart: 1.7,                  // two-hand stretch ratio that opens a pane's detail
   clapLevel: 0.06, clapOverFloor: 5, // mic loudness needed for a clap/snap
   seqAwakeMs: 4000, seqArmedMs: 6000, pointHoldMs: 500,
@@ -182,7 +195,7 @@ function layout(){
   fx.width = W*dpr; fx.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
   vw = cam.videoWidth || 1280; vh = cam.videoHeight || 720;
   sc = Math.max(W/vw, H/vh); ox = (W - vw*sc)/2; oy = (H - vh*sc)/2;
-  holo.resize(); placeLamps();
+  holo.resize(); range.resize(); placeLamps();
 }
 const toScreen = p => ({x: W - (p.x*vw*sc + ox), y: p.y*vh*sc + oy});
 
@@ -208,6 +221,8 @@ function readHands(res, now){
     h.pinchFrames = want === was ? 0 : (h.pinchFrames || 0) + 1;   // change only after 2 frames in a row
     h.pinch = h.pinchFrames >= CFG.pinchFrames ? want : was;
     if (h.pinch !== was) h.pinchFrames = 0;
+    h.w = w;
+    h.hammer = w ? Math.min(d3(w[4], w[5]), d3(w[4], w[9]), d3(w[4], w[10])) / (d3(w[0], w[9]) || 1) : null;
     h.down = h.pinch && !was; h.up = !h.pinch && was;
     h.cursor = mid(pts[4], pts[8]);
     h.ext = [8,12,16,20].map(t => dist(pts[0], pts[t]) > dist(pts[0], pts[t-2]) * 1.12);
@@ -435,6 +450,188 @@ const holo = (() => {
   return {resize, frame};
 })();
 
+/* ---------- Target Range (finger gun) ---------- */
+const range = (() => {
+  const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
+  const renderer = new THREE.WebGLRenderer({canvas:$('range'), alpha:true, antialias:true});
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .1, 200);
+  camera.position.set(0, 0, 6);
+  const PZ = -6, HZ = 2, C = 0x4fe3ff, O = 0xff8a3d;
+  const add = {transparent:true, blending:THREE.AdditiveBlending, depthWrite:false};
+  const basic = (c, o) => new THREE.MeshBasicMaterial({color:c, opacity:o, side:THREE.DoubleSide, ...add});
+  const back = new THREE.GridHelper(40, 40, C, C); back.rotation.x = Math.PI/2; back.position.z = PZ - .05;
+  back.material.transparent = true; back.material.opacity = .07; scene.add(back);
+  const floor = new THREE.GridHelper(40, 40, C, C); floor.position.y = -4.6; floor.material.transparent = true; floor.material.opacity = .12; scene.add(floor);
+  const circle = r => new THREE.BufferGeometry().setFromPoints(Array.from({length:49}, (_, i) => new V3(Math.cos(i/48*Math.PI*2)*r, Math.sin(i/48*Math.PI*2)*r, 0)));
+
+  // targets
+  const targets = [];
+  let hw = 8, hh = 5;
+  function bullseye(r){
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.RingGeometry(r*.66, r, 48), basic(C, .3)));
+    g.add(new THREE.Mesh(new THREE.RingGeometry(r*.33, r*.66, 48), basic(O, .45)));
+    g.add(new THREE.Mesh(new THREE.CircleGeometry(r*.33, 32), basic(0xffffff, .7)));
+    [1, .66, .33].forEach(k => g.add(new THREE.Line(circle(r*k), new THREE.LineBasicMaterial({color:C, opacity:.9, ...add}))));
+    return g;
+  }
+  function spawn(t, now){
+    if (t.g) scene.remove(t.g);
+    const prog = stats.on ? clamp(1 - (stats.end - now)/45000, 0, 1) : .2;
+    t.r = .42 + Math.random()*.34 - prog*.1;
+    t.g = bullseye(t.r); scene.add(t.g);
+    for (let k = 0; k < 25; k++) {
+      t.bx = (Math.random()*2 - 1) * hw*.78; t.by = -3 + Math.random()*6.4;
+      if (targets.every(o => o === t || !o.alive || Math.hypot(o.bx - t.bx, o.by - t.by) > o.r + t.r + .9)) break;
+    }
+    const roll = Math.random();
+    t.kind = roll < .45 - prog*.25 ? 'still' : roll < .78 ? 'slide' : 'bob';
+    t.speed = (.6 + Math.random()*.7) * (1 + prog*1.2); t.amp = 1 + Math.random()*1.6; t.ph = Math.random()*6;
+    t.alive = true; t.born = now; t.g.scale.setScalar(.01);
+  }
+  // lasers, one per hand
+  const lasers = {};
+  function mkLaser(){
+    const cyl = () => new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
+    const L = {core:new THREE.Mesh(cyl(), basic(0xd8fbff, .95)), glow:new THREE.Mesh(cyl(), basic(C, .18)),
+      tail:new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, -1)]), new THREE.LineDashedMaterial({color:C, opacity:.32, dashSize:.3, gapSize:.22, ...add})),
+      marker:new THREE.Group(), flash:new THREE.Mesh(new THREE.SphereGeometry(.13, 12, 8), basic(O, 0)), hist:[], cocked:false, fireT:-1e9, kick:0};
+    const xm = new THREE.LineBasicMaterial({color:0xffffff, opacity:.95, ...add});
+    L.marker.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new V3(-.18,-.18,0), new V3(-.06,-.06,0), new V3(.18,.18,0), new V3(.06,.06,0), new V3(-.18,.18,0), new V3(-.06,.06,0), new V3(.18,-.18,0), new V3(.06,-.06,0)]), xm));
+    L.ring = new THREE.Line(circle(.24), new THREE.LineBasicMaterial({color:C, opacity:.7, ...add})); L.marker.add(L.ring);
+    [L.core, L.glow, L.tail, L.marker, L.flash].forEach(o => scene.add(o));
+    return L;
+  }
+  function seg(mesh, a, b, rad){
+    const d = new V3().subVectors(b, a), len = d.length() || .001;
+    mesh.position.copy(a).addScaledVector(d, .5); mesh.scale.set(rad, len, rad); mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
+  }
+  function toPlane(x, y, z){
+    const v = new V3((x/W)*2 - 1, -(y/H)*2 + 1, .5).unproject(camera), d = v.sub(camera.position).normalize();
+    return camera.position.clone().addScaledVector(d, (z - camera.position.z)/d.z);
+  }
+  const hitOf = a => a.o.clone().addScaledVector(a.d, (PZ - a.o.z)/a.d.z);
+  function aimFor(h, L){
+    let o, d;
+    if (h.mouse) { o = new V3(0, -2.4, 3); d = toPlane(h.cursor.x, h.cursor.y, PZ).sub(o).normalize(); return {o, d}; }
+    if (!h.w || !h.pts) return null;
+    const tip = h.pts[8]; o = toPlane(tip.x, tip.y, HZ);
+    if (CFG.aimMode === 'tip') d = toPlane(tip.x, tip.y, PZ).sub(o).normalize();
+    else {
+      const a = h.w[5], b = h.w[8];
+      d = new V3(-(b.x - a.x)*CFG.aimGain, -(b.y - a.y)*CFG.aimGain, b.z - a.z).normalize();
+      if (d.z > -.35) { d.z = -.35; d.normalize(); }   // always reach the target wall
+    }
+    L.o = L.o ? L.o.lerp(o, .55) : o; L.d = L.d ? L.d.lerp(d, .4).normalize() : d;
+    return {o:L.o.clone(), d:L.d.clone()};
+  }
+
+  // shots, scoring, effects
+  const stats = {on:false, end:0, score:0, shots:0, hits:0, streak:0, best:0};
+  try { stats.best = +localStorage.getItem('jarvisRangeBest') || 0; } catch(e) {}
+  for (let i = 0; i < 6; i++) targets.push({alive:false, respawn:0});
+  const bursts = [], pops = [];
+  function burst(at, color, n=44, spd=5){
+    const pos = new Float32Array(n*3), vel = [];
+    for (let i = 0; i < n; i++) { pos.set([at.x, at.y, at.z], i*3); const v = new V3(Math.random()-.5, Math.random()-.5, Math.random()*.6).normalize().multiplyScalar(spd*(.4 + Math.random()*.8)); vel.push(v); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({color, size:.09, opacity:1, ...add})); scene.add(pts);
+    bursts.push({pts, vel, life:1});
+  }
+  function shoot(a, L, now){
+    const p = hitOf(a); stats.shots++; L.fireT = now; L.kick = 1; sfx.zap();
+    let best = null, bd = Infinity;
+    for (const t of targets) if (t.alive) { const d = Math.hypot(p.x - t.g.position.x, p.y - t.g.position.y); if (d < t.r*t.g.scale.x && d < bd) { bd = d; best = t; } }
+    const sp = p.clone().project(camera), sx = (sp.x + 1)/2*W, sy = (1 - sp.y)/2*H;
+    if (best) {
+      const ring = bd < best.r*.33 ? 100 : bd < best.r*.66 ? 50 : 25;
+      stats.streak++; stats.hits++;
+      const pts = Math.round(ring * (1 + Math.min(stats.streak - 1, 10)*.1)); stats.score += pts;
+      best.alive = false; best.respawn = now + 450; best.g.visible = false;
+      burst(best.g.position, ring === 100 ? 0xffffff : ring === 50 ? O : C, ring === 100 ? 70 : 44, ring === 100 ? 6.5 : 5);
+      pops.push({x:sx, y:sy, text:(ring === 100 ? 'BULLSEYE +' : '+') + pts, life:1, col: ring === 100 ? '255,255,255' : ring === 50 ? '255,138,61' : '79,227,255'});
+      if (ring === 100) { beep(1320, .12, 'triangle', .06); beep(1980, .18, 'sine', .04); } else beep(ring === 50 ? 1100 : 880, .09, 'triangle', .05);
+    } else {
+      stats.streak = 0; burst(p, C, 12, 1.6); beep(120, .07, 'sine', .05);
+      pops.push({x:sx, y:sy, text:'miss', life:.8, col:'143,179,196'});
+    }
+  }
+  $('rangeStart').onclick = () => {
+    Object.assign(stats, {on:true, end:performance.now() + 45000, score:0, shots:0, hits:0, streak:0});
+    targets.forEach(t => { t.alive = false; t.respawn = 0; if (t.g) t.g.visible = false; });
+    $('rangeStart').textContent = 'Restart'; beep(520, .1, 'triangle');
+  };
+
+  function resize(){
+    renderer.setPixelRatio(devicePixelRatio || 1); renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+    hh = Math.tan(THREE.MathUtils.degToRad(25)) * (camera.position.z - PZ); hw = Math.min(hh*camera.aspect, 10);
+  }
+  function frame(now, dt){
+    // round clock
+    if (stats.on && now > stats.end) {
+      stats.on = false;
+      if (stats.score > stats.best) { stats.best = stats.score; try { localStorage.setItem('jarvisRangeBest', stats.best); } catch(e) {} }
+      $('rangeMsg').textContent = `Round over: ${stats.score} points, ${stats.shots ? Math.round(stats.hits/stats.shots*100) : 0}% accuracy. Best ${stats.best}.`;
+      beep(300, .3, 'triangle');
+    } else {
+      const acc = stats.shots ? Math.round(stats.hits/stats.shots*100) + '%' : '–';
+      $('rangeMsg').textContent = (stats.on ? Math.ceil((stats.end - now)/1000) + ' s left · ' : 'Free play · ') + `${stats.hits}/${stats.shots} hits · ${acc} · streak ${stats.streak} · best ${stats.best}`;
+    }
+    $('rScore').textContent = stats.score;
+    // targets
+    for (const t of targets) {
+      if (!t.alive) { if (now > t.respawn) spawn(t, now); continue; }
+      const k = Math.min(1, (now - t.born)/260); t.g.scale.setScalar(.01 + .99*(1 - (1-k)**3));
+      const w = Math.sin(now/1000*t.speed + t.ph)*t.amp;
+      t.g.position.set(clamp(t.bx + (t.kind === 'slide' ? w : 0), -hw*.85, hw*.85), clamp(t.by + (t.kind === 'bob' ? w*.6 : 0), -3.6, 3.8), PZ);
+    }
+    // guns
+    const seen = new Set();
+    for (const h of live()) {
+      const gun = h.mouse || (h.ext && h.ext[0] && !h.ext[1] && !h.ext[2] && !h.ext[3]);
+      if (!gun) continue;
+      const L = lasers[h.key] || (lasers[h.key] = mkLaser());
+      const a = aimFor(h, L); if (!a) continue;
+      seen.add(h.key);
+      L.hist.push(a); if (L.hist.length > 20) L.hist.shift();
+      let fire = false;
+      if (h.mouse) fire = h.down;
+      else if (h.hammer != null) {
+        if (L.cocked && h.hammer < CFG.hammerDown) { L.cocked = false; fire = true; }
+        else if (!L.cocked && h.hammer > CFG.hammerUp) { L.cocked = true; sfx.tick(2600, .014, .02); }
+      }
+      if (fire) shoot(L.hist[Math.max(0, L.hist.length - 1 - (h.mouse ? 0 : CFG.fireLag))], L, now);
+      const p = hitOf(a), over = targets.some(t => t.alive && Math.hypot(p.x - t.g.position.x, p.y - t.g.position.y) < t.r*t.g.scale.x);
+      const f = clamp(1 - (now - L.fireT)/140, 0, 1);
+      seg(L.core, a.o, p, .011 + f*.03); seg(L.glow, a.o, p, .045 + f*.08);
+      L.core.material.color.setHex(f > 0 ? 0xffd2a8 : 0xd8fbff); L.glow.material.color.setHex(f > 0 ? O : C);
+      L.glow.material.opacity = .18 + f*.4;
+      const tp = L.tail.geometry.attributes.position, end = p.clone().addScaledVector(a.d, 30);
+      tp.setXYZ(0, p.x, p.y, p.z); tp.setXYZ(1, end.x, end.y, end.z); tp.needsUpdate = true; L.tail.computeLineDistances();
+      L.kick *= .82;
+      L.marker.position.set(p.x, p.y, PZ + .03); L.marker.scale.setScalar(1 + L.kick*.8); L.marker.rotation.z = L.kick*.6;
+      L.ring.material.color.setHex(over ? O : C);
+      L.flash.position.copy(a.o); L.flash.material.opacity = f*.9; L.flash.scale.setScalar(.5 + f*1.5);
+      [L.core, L.glow, L.tail, L.marker, L.flash].forEach(o => o.visible = true);
+    }
+    for (const k in lasers) if (!seen.has(k)) [lasers[k].core, lasers[k].glow, lasers[k].tail, lasers[k].marker, lasers[k].flash].forEach(o => o.visible = false);
+    // particles and score pop-ups
+    for (let i = bursts.length - 1; i >= 0; i--) {
+      const b = bursts[i], pos = b.pts.geometry.attributes.position; b.life -= dt*1.5;
+      if (b.life <= 0) { scene.remove(b.pts); b.pts.geometry.dispose(); b.pts.material.dispose(); bursts.splice(i, 1); continue; }
+      b.vel.forEach((v, j) => { v.y -= 4*dt; pos.setXYZ(j, pos.getX(j) + v.x*dt, pos.getY(j) + v.y*dt, pos.getZ(j) + v.z*dt); });
+      pos.needsUpdate = true; b.pts.material.opacity = b.life;
+    }
+    renderer.render(scene, camera);
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = '600 22px "Chakra Petch", sans-serif';
+    for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.life -= dt*1.2; q.y -= 40*dt;
+      if (q.life <= 0) { pops.splice(i, 1); continue; } ctx.fillStyle = `rgba(${q.col},${q.life})`; ctx.fillText(q.text, q.x, q.y - 26); }
+    ctx.restore();
+  }
+  return {resize, frame};
+})();
+
 /* ---------- lights ---------- */
 const lampLayer = $('lamps');
 LIGHTS.forEach(l => {
@@ -551,6 +748,15 @@ const sfx = {
     this.filt.frequency.setTargetAtTime(350 + Math.min(speed*6000, 1600), a.currentTime, .09);
   },
   tick(f, vol=.018, d=.03){ beep(f*(0.97 + Math.random()*.06), d, 'triangle', vol); },
+  zap(){   // laser shot
+    const a = audio.ctx; if (!a || !soundOn) return; const t = a.currentTime;
+    [[1700, 170, 'square', .035, .14], [3400, 500, 'triangle', .02, .1]].forEach(([f0, f1, ty, v, d]) => {
+      const o = a.createOscillator(), g = a.createGain(); o.type = ty;
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d);
+      g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + .02);
+    });
+  },
   sweep(f0, f1, d=.25, vol=.025){
     const a = audio.ctx; if (!a || !soundOn) return;
     const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
@@ -620,7 +826,10 @@ function drawHands(){
       for (const [a,b] of BONES) { ctx.moveTo(h.pts[a].x, h.pts[a].y); ctx.lineTo(h.pts[b].x, h.pts[b].y); } ctx.stroke();
       ctx.fillStyle = '#dff6ff'; for (const p of h.pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
     }
-    if (!h.cursor || (h.mouse && mode === 'game' && !h.pinch && false)) continue;
+    if (h.pts && showSkel && mode === 'range' && h.hammer != null) {
+      ctx.fillStyle = 'rgba(223,246,255,.8)'; ctx.font = '12px Inter, sans-serif'; ctx.fillText('hammer ' + h.hammer.toFixed(2), h.pts[0].x + 14, h.pts[0].y + 18);
+    }
+    if (!h.cursor || (mode === 'range' && !h.mouse)) continue;
     const c = h.cursor, col = h.pinch ? '255,138,61' : '79,227,255';
     ctx.save(); ctx.shadowColor = `rgb(${col})`; ctx.shadowBlur = 14;
     ctx.strokeStyle = `rgba(${col},.95)`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(c.x, c.y, h.pinch ? 10 : 16, 0, 7); ctx.stroke();
@@ -634,6 +843,7 @@ const HINTS = {
   work: '<b>Pinch</b> a pane to move it. <b>Pinch it with both hands</b> and stretch to resize, or stretch far to open what is behind it. Drop on <b>Trash</b> to remove. <b>R</b> resets, <b>H</b> hides the skeleton.',
   holo: '<b>Pinch and drag</b> with one hand to spin the hologram. <b>Pinch with both hands</b> and move them apart or together to zoom. Pinch the arrows to change model. <b>S</b> mutes sounds.',
   lights: '<b>Clap</b>, then <b>snap</b>, then <b>point</b> at a light and hold still. Two hands brought together also counts as a clap. With a mouse you can click a light to test it.',
+  range: '<b>Target Range.</b> Make a finger gun: index finger out, other fingers curled, thumb up. Aim with your finger, drop your thumb onto your hand to fire, lift it to cock again. Centre ring 100, middle 50, outer 25; hit streaks add a bonus. <b>A</b> switches aiming between finger direction and straight from the fingertip.',
   game: '<b>Orb Strike.</b> Pinch Start, then tap blue orbs with any fingertip. Quick hits build a combo. Avoid red.',
 };
 let hintT = 0;
@@ -651,7 +861,8 @@ document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMod
 addEventListener('keydown', e => {
   if (e.target.matches('input,textarea')) return;
   const k = e.key.toLowerCase();
-  if ('1234'.includes(k) && k) setMode(['work','holo','lights','game'][+k-1]);
+  if ('12345'.includes(k) && k) setMode(['work','holo','lights','game','range'][+k-1]);
+  if (k === 'a' && mode === 'range') { CFG.aimMode = CFG.aimMode === 'finger' ? 'tip' : 'finger'; sfx.tick(CFG.aimMode === 'tip' ? 900 : 1300, .03, .05); }
   if (k === 'h') showSkel = !showSkel;
   if (k === 's') { soundOn = !soundOn; sfx.whoosh(0); }
   if (k === 'r' && mode === 'work') resetPanes();
@@ -702,6 +913,7 @@ function loop(now){
   else if (mode === 'holo') holo.frame(now);
   else if (mode === 'lights') lights(now);
   else if (mode === 'game') playGame(now, dt);
+  else if (mode === 'range') range.frame(now, dt);
   drawHands();
 }
 
