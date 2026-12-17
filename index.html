@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis hand workspace</title>
+<meta name="claude:search" content="A sci-fi style hand-tracking workspace demo. Move floating glass panes, spin wireframe holograms, switch virtual lights with a clap-snap-point sequence and play an orb-popping game, using webcam hand gestures or touch. Dark cyan heads-up display look, like a movie AI assistant interface.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#050b12;--ink:#dff6ff;--dim:#8fb3c4;--cy:#4fe3ff;--or:#ff8a3d;--red:#ff4d5e;--glass:rgba(20,48,66,.38);--line:rgba(120,225,255,.35)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;touch-action:none;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;user-select:none}
+h1,h2,h3,.title,button{font-family:"Chakra Petch",Inter,sans-serif}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);filter:brightness(.5) saturate(.55) contrast(1.05)}
+#holo,#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#holo{z-index:2;display:none}
+#panes{position:fixed;inset:0;z-index:3;pointer-events:none}
+#lamps{position:fixed;inset:0;z-index:3;display:none}
+#fx{z-index:6}
+body[data-mode=holo] #holo{display:block}
+body[data-mode=lights] #lamps{display:block}
+body:not([data-mode=work]) #panes,body:not([data-mode=work]) #trash{display:none}
+body:not([data-mode=holo]) #holoUi,body:not([data-mode=game]) #gameUi,body:not([data-mode=lights]) #lightUi{display:none}
+
+header{position:fixed;top:0;left:0;right:0;z-index:7;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 16px;background:linear-gradient(rgba(3,10,16,.85),rgba(3,10,16,0))}
+.brand{font:600 20px "Chakra Petch",sans-serif;letter-spacing:.04em;color:var(--cy);margin-right:8px}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+button{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:rgba(10,30,44,.6);color:var(--ink);font-size:15px;font-weight:600;cursor:pointer;backdrop-filter:blur(8px);transition:transform .12s,background .12s}
+button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+button.on{background:var(--cy);color:#04202b;border-color:var(--cy)}
+button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba(79,227,255,.5)}
+#stat{margin-left:auto;display:flex;gap:14px;align-items:center;font-size:13px;color:var(--dim)}
+#mic{width:70px;height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden}
+#mic i{display:block;height:100%;width:0;background:var(--cy)}
+
+#hint{position:fixed;left:16px;bottom:16px;z-index:7;max-width:min(560px,calc(100% - 160px));padding:10px 14px;border-radius:12px;background:rgba(3,12,18,.65);color:var(--dim);font-size:13.5px;backdrop-filter:blur(6px)}
+#hint b{color:var(--ink);font-weight:600}#hint{cursor:pointer}
+
+.pane{position:absolute;left:0;top:0;width:min(300px,calc(100vw - 24px));padding:14px 16px 16px;border-radius:18px;background:var(--glass);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 10px 40px rgba(0,0,0,.35);backdrop-filter:blur(14px) saturate(1.4);transform-origin:0 0;transition:box-shadow .15s,border-color .15s,opacity .25s;will-change:transform}
+.pane.hover{border-color:rgba(160,240,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 30px rgba(79,227,255,.35)}
+.pane.held{border-color:var(--or);box-shadow:0 0 34px rgba(255,138,61,.45)}
+.pane.pop{animation:pop .35s ease-out}
+.pane.gone{opacity:0}
+@keyframes pop{from{opacity:0;filter:blur(8px)}to{opacity:1;filter:none}}
+.pane .title{display:flex;justify-content:space-between;align-items:center;font-size:14px;font-weight:600;color:var(--cy);margin-bottom:8px}
+.pane .title small{font:500 11px Inter,sans-serif;color:var(--dim)}
+.big{font:600 46px/1.05 "Chakra Petch",sans-serif}
+.pane ul{margin:0;padding-left:18px}.pane li{margin:3px 0}
+.row{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.row:last-child{border:0}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:#3a4a55}
+.dot.on{background:#ffd36b;box-shadow:0 0 10px #ffd36b}
+.bar{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--cy)}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.steps span{padding:5px 9px;border-radius:8px;background:rgba(79,227,255,.14);border:1px solid var(--line);font-size:13px}
+.steps em{color:var(--dim);font-style:normal}
+
+#trash{position:fixed;right:22px;bottom:22px;z-index:4;width:96px;height:96px;border-radius:50%;display:grid;place-items:center;border:2px dashed rgba(255,77,94,.5);color:rgba(255,140,150,.85);font:600 13px "Chakra Petch",sans-serif;background:rgba(40,8,12,.35);transition:transform .15s,background .15s}
+#trash.hot{transform:scale(1.2);background:rgba(255,77,94,.35);border-style:solid}
+
+.lamp{position:absolute;width:120px;margin:-60px 0 0 -60px;text-align:center;cursor:pointer}
+.bulb{width:74px;height:74px;margin:0 auto 8px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#56656f,#1c262d);border:2px solid rgba(255,255,255,.2);transition:all .25s;position:relative}
+.lamp.on .bulb{background:radial-gradient(circle at 40% 35%,#fffbe6,#ffd36b 55%,#e08a1e);border-color:#ffe9a8;box-shadow:0 0 40px 12px rgba(255,211,107,.55),0 0 120px 40px rgba(255,190,80,.22)}
+.lamp.target .bulb{outline:3px solid var(--cy);outline-offset:6px}
+.lamp b{display:block;font:600 14px "Chakra Petch",sans-serif}
+.lamp span{font-size:12px;color:var(--dim)}
+
+.panel{position:fixed;z-index:7;padding:14px 16px;border-radius:16px;background:rgba(6,20,30,.72);border:1px solid var(--line);backdrop-filter:blur(10px)}
+#lightUi{top:76px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+.stage{padding:8px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.12);color:var(--dim);font:600 14px "Chakra Petch",sans-serif;transition:all .2s}
+.stage.done{color:#04202b;background:var(--cy);border-color:var(--cy)}
+.stage.now{color:var(--ink);border-color:var(--or);box-shadow:0 0 14px rgba(255,138,61,.5)}
+#seqTimer{width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.1)}#seqTimer i{display:block;height:100%;width:0;background:var(--or)}
+#holoUi{bottom:16px;right:16px;display:flex;gap:10px;align-items:center}
+#holoName{min-width:150px;text-align:center;font:600 17px "Chakra Petch",sans-serif;color:var(--cy)}
+#gameUi{top:76px;right:16px;min-width:200px;text-align:right}
+#gameUi .big{color:var(--cy)}
+#gameMsg{margin:6px 0 10px;color:var(--dim);font-size:13.5px}
+
+#boot{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,#0d2a3a,#03080d 70%);padding:20px}
+#boot .card{max-width:520px;text-align:center}
+#boot h1{font-size:44px;line-height:1.05;margin:0 0 10px;color:var(--cy)}
+#boot p{color:var(--dim);margin:0 0 22px}
+#boot .err{color:var(--or);min-height:1.4em;margin-top:14px}
+#boot button{margin:4px}
+.ring{width:150px;height:150px;margin:0 auto 26px;border-radius:50%;border:2px solid var(--line);box-shadow:0 0 50px rgba(79,227,255,.35),inset 0 0 40px rgba(79,227,255,.3);display:grid;place-items:center}
+.ring::after{content:"";width:56px;height:56px;border-radius:50%;background:radial-gradient(#e8fdff,#4fe3ff 60%,transparent 72%);box-shadow:0 0 40px #4fe3ff}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(max-width:700px){#stat{display:none}.brand{font-size:17px}header{padding:8px 10px;gap:6px}header button{padding:0 11px;font-size:14px}
+ #hint{left:8px;right:8px;bottom:8px;max-width:none;font-size:12.5px;padding:8px 10px}
+ #lightUi,#gameUi{top:118px}#lightUi{width:calc(100% - 16px);gap:6px;padding:10px}#lightUi button{min-height:40px;padding:0 12px}.stage{padding:6px 8px;font-size:12.5px}
+ #hint.min{left:auto;width:44px;height:44px;padding:0;display:grid;place-items:center;font-size:18px}#holoUi{bottom:auto;top:118px;right:8px}#trash{width:76px;height:76px;bottom:118px;right:12px}
+ .big{font-size:38px}.lamp{width:96px;margin:-48px 0 0 -48px}.bulb{width:58px;height:58px}}
+</style>
+</head>
+<body data-mode="work">
+<video id="cam" playsinline muted></video>
+<canvas id="holo"></canvas>
+<div id="panes"></div>
+<div id="lamps"></div>
+<div id="trash">TRASH</div>
+<canvas id="fx"></canvas>
+
+<header>
+  <span class="brand">J.A.R.V.I.S.</span>
+  <nav id="modes">
+    <button data-mode="work" data-pinch class="on">Workspace</button>
+    <button data-mode="holo" data-pinch>Hologram</button>
+    <button data-mode="lights" data-pinch>Lights</button>
+    <button data-mode="game" data-pinch>Orb Strike</button>
+  </nav>
+  <div id="stat"><span id="fps">– fps</span><span id="handCount">0 hands</span><span>mic</span><div id="mic"><i></i></div></div>
+</header>
+
+<div id="lightUi" class="panel">
+  <span class="stage" id="stClap">1 · Clap</span>
+  <span class="stage" id="stSnap">2 · Snap</span>
+  <span class="stage" id="stPoint">3 · Point and hold</span>
+  <button id="simClap" data-pinch>Clap</button><button id="simSnap" data-pinch>Snap</button>
+  <div id="seqTimer"><i></i></div>
+</div>
+
+<div id="holoUi" class="panel">
+  <button id="holoPrev" data-pinch>◀</button>
+  <span id="holoName">Arc reactor</span>
+  <button id="holoNext" data-pinch>▶</button>
+</div>
+
+<div id="gameUi" class="panel">
+  <div class="big" id="score">0</div>
+  <div id="gameMsg">Touch blue orbs with your fingertips. Gold is a bonus, red costs points.</div>
+  <button id="gameStart" data-pinch>Start · 60 s</button>
+</div>
+
+<div id="hint"></div>
+
+<div id="boot"><div class="card">
+  <div class="ring"></div>
+  <h1>Jarvis hand workspace</h1>
+  <p>Uses your webcam to follow your hands, and your microphone to hear claps. Nothing leaves this computer.</p>
+  <button id="go" class="on">Start camera</button>
+  <button id="mouseOnly">Try with touch or mouse</button>
+  <div class="err" id="err"></div>
+</div></div>
+
+<script type="module">
+import {FilesetResolver, HandLandmarker} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+/* ---------- settings you may want to tweak ---------- */
+const CFG = {
+  pinchOn: 0.28, pinchOff: 0.42,   // thumb–index distance ÷ palm size
+  pullApart: 1.7,                  // two-hand stretch ratio that opens a pane's detail
+  clapLevel: 0.06, clapOverFloor: 5, // mic loudness needed for a clap/snap
+  seqAwakeMs: 4000, seqArmedMs: 6000, pointHoldMs: 500,
+};
+const LIGHTS = [  // x,y are fractions of the screen
+  {id:'desk',    name:'Desk lamp',   x:.17, y:.56},
+  {id:'ceiling', name:'Ceiling',     x:.50, y:.30},
+  {id:'shelf',   name:'Shelf strip', x:.83, y:.52},
+  {id:'floor',   name:'Floor lamp',  x:.62, y:.80},
+];
+/* Hook for real hardware later, e.g. a Home Assistant or Flask server on the Pi:
+   window.jarvis.onLightChange = l => fetch('http://raspberrypi.local:5000/light/'+l.id, {method:'POST', body: l.on ? 'on':'off'}); */
+window.jarvis = { onLightChange: l => console.log('light', l.id, l.on ? 'on' : 'off') };
+
+/* ---------- basics ---------- */
+const $ = id => document.getElementById(id);
+const cam = $('cam'), fx = $('fx'), ctx = fx.getContext('2d'), holoCv = $('holo');
+let W = innerWidth, H = innerHeight, dpr = 1, vw = 1280, vh = 720, sc = 1, ox = 0, oy = 0;
+let mode = 'work', showSkel = true, landmarker = null, lastVideoT = -1, fps = 0, frames = 0, fpsT = performance.now();
+const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
+const mid = (a,b) => ({x:(a.x+b.x)/2, y:(a.y+b.y)/2});
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function layout(){
+  W = innerWidth; H = innerHeight; dpr = devicePixelRatio || 1;
+  fx.width = W*dpr; fx.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+  vw = cam.videoWidth || 1280; vh = cam.videoHeight || 720;
+  sc = Math.max(W/vw, H/vh); ox = (W - vw*sc)/2; oy = (H - vh*sc)/2;
+  holo.resize(); placeLamps();
+}
+const toScreen = p => ({x: W - (p.x*vw*sc + ox), y: p.y*vh*sc + oy});
+
+/* ---------- hands ---------- */
+const hands = {};  // key -> hand state
+const ptrs = new Map();  // pointerId -> {x,y,down,point,type,alive}
+function readHands(res, now){
+  const seen = new Set();
+  (res?.landmarks || []).forEach((l, i) => {
+    let key = res.handedness?.[i]?.[0]?.categoryName || 'H'+i;
+    if (seen.has(key)) key += '2';
+    seen.add(key);
+    const h = hands[key] || (hands[key] = {key, pinch:false, midTouch:false, midT:0, snapped:0});
+    const pts = l.map(toScreen);
+    if (h.pts && !h.gone) pts.forEach((p, j) => { p.x = h.pts[j].x*.35 + p.x*.65; p.y = h.pts[j].y*.35 + p.y*.65; });
+    h.pts = pts; h.gone = false;
+    h.size = dist(pts[0], pts[9]) || 1;
+    const pd = dist(pts[4], pts[8]) / h.size, was = h.pinch;
+    h.pinch = was ? pd < CFG.pinchOff : pd < CFG.pinchOn;
+    h.down = h.pinch && !was; h.up = !h.pinch && was;
+    h.cursor = mid(pts[4], pts[8]);
+    h.ext = [8,12,16,20].map(t => dist(pts[0], pts[t]) > dist(pts[0], pts[t-2]) * 1.12);
+    h.pointing = h.ext[0] && !h.ext[1] && !h.ext[2] && !h.ext[3] && !h.pinch;
+    h.palm = pts[9];
+    // finger snap: thumb meets middle finger, then flicks away fast
+    const md = dist(pts[4], pts[12]) / h.size;
+    if (md < .3) { h.midTouch = true; h.midT = now; }
+    else if (h.midTouch && md > .6) { h.midTouch = false; if (now - h.midT < 200) h.snapped = now; }
+  });
+  for (const k in hands) {
+    if (hands[k].mouse || seen.has(k)) continue;
+    const h = hands[k];
+    if (h.gone) { delete hands[k]; continue; }
+    h.gone = true; h.up = h.pinch; h.down = false; h.pinch = false;
+  }
+}
+// every mouse pointer or touching finger acts as one more "hand": pressed = pinch
+function readPointers(){
+  for (const k in hands) if (hands[k].mouse && !ptrs.has(+k.slice(1))) delete hands[k];
+  for (const [id, p] of ptrs) {
+    const k = 'P'+id, h = hands[k] || (hands[k] = {key:k, pinch:false, mouse:true, ext:[0,0,0,0]});
+    const was = h.pinch;
+    h.cursor = {x:p.x, y:p.y}; h.pinch = p.down; h.down = h.pinch && !was; h.up = !h.pinch && was;
+    h.pointing = p.point || (p.type !== 'mouse' && mode === 'lights'); h.size = 80; h.gone = false;
+    if (!p.alive) ptrs.delete(id);
+  }
+}
+const live = () => Object.values(hands).filter(h => !h.gone);
+
+/* pinch-clicking buttons */
+let hotEls = new Set();
+function pinchButtons(){
+  const now = new Set();
+  for (const h of live()) {
+    const el = document.elementFromPoint(h.cursor.x, h.cursor.y)?.closest('[data-pinch], .lamp');
+    if (!el) continue;
+    now.add(el);
+    if (h.down && !h.mouse && el.matches('[data-pinch]')) { el.click(); h.used = true; }
+  }
+  hotEls.forEach(e => now.has(e) || e.classList.remove('hot'));
+  now.forEach(e => e.matches('[data-pinch]') && e.classList.add('hot'));
+  hotEls = now;
+}
+
+/* ---------- workspace panes ---------- */
+const startOfDay = () => { const d = new Date(); d.setHours(0,0,0,0); return d; };
+const PANES = {
+  clock: {title:'Time', live:1, detail:'year', body:() => {
+    const d = new Date();
+    return `<div class="big">${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</div><div>${d.toLocaleDateString([], {weekday:'long', month:'long', day:'numeric'})}</div>`; }},
+  year: {title:'This year', live:1, body:() => {
+    const d = startOfDay(), y = d.getFullYear(), n = Math.round((d - new Date(y,0,1))/864e5) + 1, tot = (y%4 ? 365 : 366);
+    const t = new Date(d); t.setDate(t.getDate() + 3 - (t.getDay()+6)%7); const wk = 1 + Math.round(((t - new Date(t.getFullYear(),0,4))/864e5 - 3 + (new Date(t.getFullYear(),0,4).getDay()+6)%7)/7);
+    return `<div class="row"><span>Day</span><b>${n} of ${tot}</b></div><div class="row"><span>Week</span><b>${wk}</b></div><div class="bar"><i style="width:${(n/tot*100).toFixed(1)}%"></i></div><small>${tot-n} days left</small>`; }},
+  status: {title:'Jarvis status', live:1, detail:'pipeline', body:() =>
+    `<div class="row"><span>Tracking</span><b>${landmarker ? 'MediaPipe hands' : 'mouse'}</b></div>
+     <div class="row"><span>Frame rate</span><b>${fps} fps</b></div>
+     <div class="row"><span>Hands seen</span><b>${live().filter(h=>!h.mouse).length}</b></div>
+     <div class="row"><span>Microphone</span><b>${audio.ok ? 'listening' : 'off'}</b></div>`},
+  pipeline: {title:'How it works', body:() =>
+    `<div class="steps"><span>Webcam</span><em>→</em><span>MediaPipe · 21 points per hand</span><em>→</em><span>Gesture rules</span><em>→</em><span>Actions</span></div>
+     <p style="margin:10px 0 0;color:var(--dim)">Everything runs in this browser tab. No frames are uploaded.</p>`},
+  gestures: {title:'Gestures', detail:'pinchmath', body:() =>
+    `<ul><li><b>Pinch</b> a pane to grab and move it</li><li><b>Pinch with both hands</b> and stretch to resize</li><li><b>Stretch far</b> to pull open the detail behind it</li><li><b>Drop on Trash</b> to throw it away</li><li><b>Pinch a button</b> to press it</li></ul>`},
+  pinchmath: {title:'Pinch math', body:() =>
+    `<p style="margin:0">A pinch starts when the gap between thumb tip and index tip is under <b>${CFG.pinchOn}×</b> your palm length, and ends above <b>${CFG.pinchOff}×</b>. Two thresholds stop it flickering.</p>`},
+  lights: {title:'Lights', live:1, detail:'lightseq', body:() =>
+    LIGHTS.map(l => `<div class="row"><span><i class="dot ${l.on?'on':''}"></i>${esc(l.name)}</span><b>${l.on?'On':'Off'}</b></div>`).join('')},
+  lightseq: {title:'Light control', body:() =>
+    `<div class="steps"><span>Clap</span><em>→</em><span>Snap</span><em>→</em><span>Point and hold</span></div><p style="margin:10px 0 0;color:var(--dim)">Open the Lights mode to try it. The lights are virtual for now.</p>`},
+  ideas: {title:'Next up', detail:'multicam', body:() =>
+    `<ul><li>A second camera for real 3D pointing</li><li>Connect the lights to the Pi</li><li>Ask questions out loud and get answer panes</li></ul>`},
+  multicam: {title:'Two cameras', body:() =>
+    `<p style="margin:0">With two cameras at known spots, each fingertip can be placed in 3D. That turns pointing into a real ray through the room, so you can aim at an actual lamp.</p>`},
+};
+const panes = []; let zTop = 10;
+const paneLayer = $('panes');
+function makePane(id, x, y, pop){
+  const def = PANES[id], el = document.createElement('div');
+  el.className = 'pane' + (pop ? ' pop' : '');
+  el.innerHTML = `<div class="title">${def.title}${def.detail ? '<small>stretch to open</small>' : ''}</div><div class="body">${def.body()}</div>`;
+  paneLayer.appendChild(el);
+  const p = {id, def, el, x, y, s:1, grabs:{}, z:++zTop};
+  panes.push(p); drawPane(p); return p;
+}
+function drawPane(p){
+  const hov = p.hover && !Object.keys(p.grabs).length ? 1.03 : 1;
+  p.el.style.transform = `translate(${p.x}px,${p.y}px) scale(${p.s*hov})`;
+  p.el.style.zIndex = p.z;
+  p.el.classList.toggle('hover', !!p.hover);
+  p.el.classList.toggle('held', Object.keys(p.grabs).length > 0);
+}
+const rectOf = p => ({x:p.x, y:p.y, w:p.el.offsetWidth*p.s, h:p.el.offsetHeight*p.s});
+function paneAt(pt){
+  return [...panes].sort((a,b) => b.z - a.z).find(p => { const r = rectOf(p); return pt.x>=r.x && pt.x<=r.x+r.w && pt.y>=r.y && pt.y<=r.y+r.h; });
+}
+function resetPanes(){
+  panes.splice(0).forEach(p => p.el.remove());
+  if (W < 700) { makePane('clock', 12, 118); makePane('gestures', W*.12, H*.36); makePane('lights', 12, H*.6); return; }
+  const c = W > 900;
+  makePane('clock', W*.05, H*.15); makePane('status', W*.05, H*.5);
+  makePane('gestures', c ? W*.68 : W*.4, H*.15); makePane('lights', c ? W*.68 : W*.4, H*.55);
+  if (c) makePane('ideas', W*.37, H*.42);
+}
+function removePane(p){
+  panes.splice(panes.indexOf(p), 1); p.el.classList.add('gone'); setTimeout(() => p.el.remove(), 260);
+}
+function inTrash(pt){ const r = $('trash').getBoundingClientRect(); return Math.hypot(pt.x-(r.x+r.width/2), pt.y-(r.y+r.height/2)) < r.width*.75; }
+
+function workspace(){
+  const hs = live();
+  for (const h of hs) {
+    if (h.down && !h.used) {
+      const p = paneAt(h.cursor);
+      if (p) {
+        p.z = ++zTop; p.grabs[h.key] = {dx:h.cursor.x - p.x, dy:h.cursor.y - p.y}; h.holding = p;
+        const ks = Object.keys(p.grabs);
+        if (ks.length === 2) { const a = hands[ks[0]].cursor, b = hands[ks[1]].cursor, r = rectOf(p);
+          p.two = {d0: Math.max(40, dist(a,b)), s0:p.s, w0:r.w/p.s, h0:r.h/p.s}; }
+      }
+    }
+    if (h.up && h.holding) release(h);
+  }
+  let trashHot = false;
+  for (const p of panes) {
+    const ks = Object.keys(p.grabs);
+    if (ks.length === 1) {
+      const h = hands[ks[0]], g = p.grabs[ks[0]];
+      p.x = h.cursor.x - g.dx; p.y = h.cursor.y - g.dy;
+      if (inTrash(h.cursor)) trashHot = true;
+    } else if (ks.length >= 2 && p.two) {
+      const a = hands[ks[0]].cursor, b = hands[ks[1]].cursor, r = dist(a,b)/p.two.d0, c = mid(a,b);
+      if (r > CFG.pullApart && p.def.detail) {
+        p.s = p.two.s0; ks.forEach(k => { hands[k].holding = null; hands[k].used = true; });
+        p.grabs = {}; p.two = null;
+        if (!panes.some(q => q.id === p.def.detail)) makePane(p.def.detail, clamp(c.x-150, 10, W-320), clamp(c.y-60, 70, H-200), true);
+        else { const q = panes.find(q => q.id === p.def.detail); q.z = ++zTop; q.el.classList.remove('pop'); void q.el.offsetWidth; q.el.classList.add('pop'); }
+      } else {
+        p.s = clamp(p.two.s0 * Math.min(r, 1.6), .6, 2.2);
+        p.x = c.x - p.two.w0*p.s/2; p.y = c.y - p.two.h0*p.s/2;
+      }
+    }
+    const hov = hs.some(h => paneAt(h.cursor) === p);
+    p.hover = hov; drawPane(p);
+  }
+  $('trash').classList.toggle('hot', trashHot);
+}
+function release(h){
+  const p = h.holding; h.holding = null;
+  if (!p || !p.grabs[h.key]) return;
+  delete p.grabs[h.key]; p.two = null;
+  const ks = Object.keys(p.grabs);
+  if (ks.length === 1) { const o = hands[ks[0]]; if (o?.cursor) p.grabs[ks[0]] = {dx:o.cursor.x - p.x, dy:o.cursor.y - p.y}; }
+  if (!ks.length && inTrash(h.cursor)) removePane(p);
+}
+setInterval(() => { if (mode === 'work') panes.forEach(p => p.def.live && (p.el.querySelector('.body').innerHTML = p.def.body())); }, 500);
+
+/* ---------- hologram (three.js) ---------- */
+const holo = (() => {
+  const renderer = new THREE.WebGLRenderer({canvas:holoCv, alpha:true, antialias:true});
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, 1, .1, 100);
+  camera.position.set(0, 0, 6);
+  const C = 0x4fe3ff, add = {transparent:true, blending:THREE.AdditiveBlending, depthWrite:false};
+  const wire = (g, o=.55, c=C) => new THREE.LineSegments(new THREE.EdgesGeometry(g, 1), new THREE.LineBasicMaterial({color:c, opacity:o, ...add}));
+  const mesh = (g, o=.12, c=C) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({color:c, opacity:o, side:THREE.DoubleSide, ...add}));
+  const dots = (g, s=.035, c=C) => new THREE.Points(g, new THREE.PointsMaterial({color:c, size:s, opacity:.9, ...add}));
+  const builds = {
+    'Arc reactor'(){ const g = new THREE.Group();
+      [1.5,1.25,.95].forEach((r,i) => g.add(wire(new THREE.TorusGeometry(r, .06, 6, 64), .7 - i*.1)));
+      for (let i=0;i<10;i++){ const b = wire(new THREE.BoxGeometry(.18,.42,.18), .8); const a=i/10*Math.PI*2; b.position.set(Math.cos(a)*1.1, Math.sin(a)*1.1, 0); b.rotation.z = a; g.add(b); }
+      g.add(mesh(new THREE.CircleGeometry(.6, 48), .22, 0xbff6ff)); g.add(wire(new THREE.CylinderGeometry(.6,.6,.3,24).rotateX(Math.PI/2), .6));
+      return g; },
+    'Planet'(){ const g = new THREE.Group();
+      g.add(wire(new THREE.IcosahedronGeometry(1.3, 3), .35)); g.add(mesh(new THREE.SphereGeometry(1.28, 32, 16), .08));
+      const ring = dots(new THREE.RingGeometry(1.8, 2.4, 120, 6), .03); ring.rotation.x = 1.25; g.add(ring);
+      const moon = wire(new THREE.IcosahedronGeometry(.25, 1), .8, 0xff8a3d); moon.userData.orbit = 2.9; g.add(moon); g.userData.moon = moon;
+      return g; },
+    'Torus knot'(){ const g = new THREE.Group(); const k = new THREE.TorusKnotGeometry(1, .32, 160, 16);
+      g.add(dots(k, .028)); g.add(mesh(k, .07)); return g; },
+    'Drone'(){ const g = new THREE.Group();
+      g.add(wire(new THREE.BoxGeometry(1, .3, 1), .8));
+      [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([x,z]) => {
+        const arm = wire(new THREE.BoxGeometry(1.1, .08, .12), .6); arm.position.set(x*.55, 0, z*.55); arm.rotation.y = -Math.atan2(z,x); g.add(arm);
+        const rotor = wire(new THREE.CylinderGeometry(.5, .5, .03, 24), .7, 0xff8a3d); rotor.position.set(x*1.05, .12, z*1.05); rotor.userData.spin = 1; g.add(rotor);
+      });
+      const camb = wire(new THREE.SphereGeometry(.16, 12, 8), .9); camb.position.set(0,-.25,.45); g.add(camb);
+      return g; },
+  };
+  const names = Object.keys(builds); let idx = 0, model = null;
+  const grid = new THREE.GridHelper(8, 16, C, C); grid.material.opacity = .12; grid.material.transparent = true; grid.position.y = -2.2; scene.add(grid);
+  const root = new THREE.Group(); scene.add(root);
+  const st = {rx:.35, ry:0, vx:0, vy:.004, s:1, two:null, last:{}};
+  function show(i){ idx = (i + names.length) % names.length; if (model) root.remove(model); model = builds[names[idx]](); root.add(model); $('holoName').textContent = names[idx]; }
+  show(0);
+  $('holoPrev').onclick = () => show(idx-1); $('holoNext').onclick = () => show(idx+1);
+  function resize(){ renderer.setPixelRatio(devicePixelRatio || 1); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+  function frame(t){
+    const ps = live().filter(h => h.pinch && !h.used);
+    if (ps.length >= 2) {
+      const d = Math.max(30, dist(ps[0].cursor, ps[1].cursor));
+      if (!st.two) st.two = {d0:d, s0:st.s}; st.s = clamp(st.two.s0 * d/st.two.d0, .4, 3);
+      st.vx = st.vy = 0;
+    } else {
+      st.two = null;
+      if (ps.length === 1) { const h = ps[0], l = st.last[h.key];
+        if (l) { st.vy = (h.cursor.x - l.x) * .008; st.vx = (h.cursor.y - l.y) * .008; }
+        st.last = {[h.key]: {...h.cursor}};
+      } else { st.last = {}; st.vx *= .95; st.vy = st.vy*.97 + .004*.03; }
+    }
+    st.rx = clamp(st.rx + st.vx, -1.4, 1.4); st.ry += st.vy;
+    root.rotation.set(st.rx, st.ry, 0); root.scale.setScalar(st.s);
+    model.traverse(o => { if (o.userData.spin) o.rotation.y += .4; });
+    const m = model.userData.moon; if (m) { m.position.set(Math.cos(t/1400)*2.9, Math.sin(t/2800)*.5, Math.sin(t/1400)*2.9); }
+    grid.position.y = -2.2 + Math.sin(t/900)*.03;
+    renderer.render(scene, camera);
+  }
+  return {resize, frame};
+})();
+
+/* ---------- lights ---------- */
+const lampLayer = $('lamps');
+LIGHTS.forEach(l => {
+  l.on = false; l.el = document.createElement('div'); l.el.className = 'lamp';
+  l.el.innerHTML = `<div class="bulb"></div><b>${esc(l.name)}</b><span>off</span>`;
+  l.el.onclick = () => { if (lastPtrType === 'mouse') toggleLight(l); };
+  lampLayer.appendChild(l.el);
+});
+function placeLamps(){ LIGHTS.forEach(l => { l.px = l.x*W; l.py = (W < 700 ? .46 + l.y*.42 : l.y)*H; l.el.style.left = l.px+'px'; l.el.style.top = l.py+'px'; }); }
+function toggleLight(l){ l.on = !l.on; l.el.classList.toggle('on', l.on); l.el.querySelector('span').textContent = l.on ? 'on' : 'off'; beep(l.on ? 880 : 440); try { window.jarvis.onLightChange({id:l.id, name:l.name, on:l.on}); } catch(e) { console.error(e); } }
+
+const seq = {stage:'idle', until:0, t0:0, target:null, dwell:0, clapT:0};
+let lastClapVisual = 0, handsApartT = 0;
+function onTransient(now, src){
+  if (mode !== 'lights') return;
+  if (seq.stage === 'idle') { seq.stage = 'awake'; seq.t0 = now; seq.until = now + CFG.seqAwakeMs; seq.clapT = now; beep(660, .06); }
+  else if (seq.stage === 'awake' && now - seq.clapT > 250) { seq.stage = 'armed'; seq.t0 = now; seq.until = now + CFG.seqArmedMs; beep(990, .06); }
+}
+function lights(now){
+  const hs = live().filter(h => h.pts);
+  // visual clap: two palms snap together after being apart
+  if (hs.length >= 2) {
+    const s = (hs[0].size + hs[1].size)/2, d = dist(hs[0].palm, hs[1].palm);
+    if (d > s*2.2) handsApartT = now;
+    if (d < s*1.1 && now - handsApartT < 600 && now - lastClapVisual > 600) { lastClapVisual = now; if (seq.stage === 'idle') onTransient(now, 'hands'); }
+  }
+  // visual snap
+  if (seq.stage === 'awake' && hs.some(h => now - (h.snapped||0) < 120)) onTransient(now, 'snap');
+  if (seq.stage !== 'idle' && now > seq.until) { seq.stage = 'idle'; seq.target = null; }
+
+  // pointing ray
+  let target = null;
+  for (const h of live()) {
+    if (!h.pointing) continue;
+    let o, dvec;
+    if (h.pts) { o = h.pts[8]; const b = h.pts[5]; const L = dist(o,b) || 1; dvec = {x:(o.x-b.x)/L, y:(o.y-b.y)/L}; }
+    else { o = h.cursor; dvec = null; }
+    let best = null, bd = Infinity;
+    for (const l of LIGHTS) {
+      let d;
+      if (dvec) { const vx = l.px-o.x, vy = l.py-o.y, t = vx*dvec.x + vy*dvec.y; if (t < -40) continue; d = Math.abs(vx*dvec.y - vy*dvec.x); }
+      else d = Math.hypot(l.px-o.x, l.py-o.y);
+      if (d < bd) { bd = d; best = l; }
+    }
+    if (best && bd < Math.min(W,H)*.11) target = best;
+    if (dvec) {
+      const end = target ? {x:target.px, y:target.py} : {x:o.x + dvec.x*2000, y:o.y + dvec.y*2000};
+      const armed = seq.stage === 'armed';
+      ctx.save(); ctx.strokeStyle = armed ? 'rgba(255,138,61,.9)' : 'rgba(79,227,255,.35)'; ctx.lineWidth = armed ? 3 : 1.5;
+      ctx.setLineDash(armed ? [] : [6,8]); ctx.shadowColor = armed ? '#ff8a3d' : '#4fe3ff'; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.moveTo(o.x, o.y); ctx.lineTo(end.x, end.y); ctx.stroke(); ctx.restore();
+    }
+  }
+  LIGHTS.forEach(l => l.el.classList.toggle('target', l === target));
+  if (!target || target !== seq.lock) seq.lock = null;  // after a toggle, aim away before the same light can toggle again
+  if (seq.stage === 'armed' && target && target !== seq.lock) {
+    if (seq.target !== target) { seq.target = target; seq.dwell = now; }
+    const k = (now - seq.dwell) / CFG.pointHoldMs;
+    ctx.save(); ctx.strokeStyle = '#ff8a3d'; ctx.lineWidth = 5; ctx.beginPath();
+    ctx.arc(target.px, target.py - 22, 54, -Math.PI/2, -Math.PI/2 + Math.min(k,1)*Math.PI*2); ctx.stroke(); ctx.restore();
+    if (k >= 1) { toggleLight(target); seq.lock = target; seq.target = null; seq.until = now + 2500; seq.dwell = now + 1e9; }
+  } else seq.target = null;
+
+  const st = seq.stage;
+  $('stClap').className = 'stage ' + (st === 'idle' ? 'now' : 'done');
+  $('stSnap').className = 'stage ' + (st === 'awake' ? 'now' : st === 'armed' ? 'done' : '');
+  $('stPoint').className = 'stage ' + (st === 'armed' ? 'now' : '');
+  $('seqTimer').firstElementChild.style.width = st === 'idle' ? '0' : (clamp((seq.until-now)/(seq.until-seq.t0),0,1)*100)+'%';
+}
+
+/* ---------- audio: clap / snap detection + sounds ---------- */
+const audio = {ok:false, ctx:null, an:null, buf:null, floor:.01, lastT:0, level:0};
+async function startAudio(stream){
+  audio.ctx = new AudioContext();
+  if (!stream) return;
+  const src = audio.ctx.createMediaStreamSource(stream);
+  audio.an = audio.ctx.createAnalyser(); audio.an.fftSize = 1024; src.connect(audio.an);
+  audio.buf = new Float32Array(audio.an.fftSize); audio.ok = true;
+}
+function listen(now){
+  if (!audio.ok) return;
+  audio.an.getFloatTimeDomainData(audio.buf);
+  let s = 0, pk = 0; for (const v of audio.buf) { s += v*v; pk = Math.max(pk, Math.abs(v)); }
+  const rms = Math.sqrt(s/audio.buf.length);
+  audio.level = audio.level*.7 + rms*.3;
+  $('mic').firstElementChild.style.width = Math.min(100, rms*500) + '%';
+  if (rms > Math.max(CFG.clapLevel, audio.floor*CFG.clapOverFloor) && pk > .25 && now - audio.lastT > 250) { audio.lastT = now; onTransient(now, 'mic'); }
+  else audio.floor = audio.floor*.98 + rms*.02;
+}
+function beep(f=700, d=.05, type='sine', vol=.08){
+  const a = audio.ctx; if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(.0001, a.currentTime + d);
+  o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + d + .02);
+}
+
+/* ---------- Orb Strike game ---------- */
+const game = {on:false, score:0, best:0, end:0, orbs:[], parts:[], nextSpawn:0, combo:0, lastHit:0, shake:0};
+try { game.best = +localStorage.getItem('jarvisOrbBest') || 0; } catch(e) {}
+$('gameStart').onclick = () => { Object.assign(game, {on:true, score:0, orbs:[], parts:[], combo:0, end:performance.now()+60000, nextSpawn:0}); $('gameStart').textContent = 'Restart'; beep(520,.1,'triangle'); };
+function burst(x, y, col, n=18){ for (let i=0;i<n;i++){ const a = Math.random()*Math.PI*2, v = 80 + Math.random()*260; game.parts.push({x, y, vx:Math.cos(a)*v, vy:Math.sin(a)*v, life:1, col}); } }
+function playGame(now, dt){
+  if (game.on) {
+    const left = (game.end - now)/1000, el = 60 - left;
+    if (left <= 0) {
+      game.on = false;
+      if (game.score > game.best) { game.best = game.score; try { localStorage.setItem('jarvisOrbBest', game.best); } catch(e) {} }
+      $('gameMsg').textContent = `Time! You scored ${game.score}. Best: ${game.best}.`; beep(300,.3,'triangle');
+    } else {
+      $('gameMsg').textContent = `${Math.ceil(left)} s left · combo ×${game.combo} · best ${game.best}`;
+      if (now > game.nextSpawn) {
+        game.nextSpawn = now + Math.max(220, 620 - el*7);
+        const r = 24 + Math.random()*20, roll = Math.random();
+        game.orbs.push({x: W*.1 + Math.random()*W*.8, y: H + r, vx:(Math.random()-.5)*90, vy:-(140 + Math.random()*120)*(1 + el/50), r, kind: roll < .16 ? 'bad' : roll < .22 ? 'gold' : 'ok', ph:Math.random()*6});
+      }
+    }
+  }
+  const tips = [];
+  for (const h of live()) { if (h.pts) [4,8,12,16,20].forEach(i => tips.push(h.pts[i])); else if (h.cursor) tips.push(h.cursor); }
+  game.orbs = game.orbs.filter(o => {
+    o.x += o.vx*dt; o.y += o.vy*dt; o.vx += Math.sin(now/400 + o.ph)*12*dt;
+    if (o.y < -o.r*2) { if (o.kind === 'ok') game.combo = 0; return false; }
+    if (!game.on) return true;
+    if (tips.some(t => Math.hypot(t.x-o.x, t.y-o.y) < o.r + 10)) {
+      if (o.kind === 'bad') { game.score = Math.max(0, game.score - 15); game.combo = 0; game.shake = 12; burst(o.x,o.y,'255,77,94',26); beep(140,.2,'sawtooth',.06); }
+      else { game.combo = now - game.lastHit < 1400 ? game.combo + 1 : 1; game.lastHit = now;
+        game.score += (o.kind === 'gold' ? 50 : 10) + Math.min(game.combo-1, 10)*2;
+        burst(o.x, o.y, o.kind === 'gold' ? '255,211,107' : '79,227,255'); beep(o.kind === 'gold' ? 1200 : 600 + Math.min(game.combo,12)*60, .07, 'triangle'); }
+      return false;
+    }
+    return true;
+  });
+  $('score').textContent = game.score;
+  ctx.save();
+  if (game.shake > 0) { ctx.translate((Math.random()-.5)*game.shake, (Math.random()-.5)*game.shake); game.shake *= .85; if (game.shake < .5) game.shake = 0; }
+  for (const o of game.orbs) {
+    const c = o.kind === 'bad' ? '255,77,94' : o.kind === 'gold' ? '255,211,107' : '79,227,255';
+    const g = ctx.createRadialGradient(o.x - o.r*.3, o.y - o.r*.3, o.r*.1, o.x, o.y, o.r*1.6);
+    g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(.35, `rgba(${c},.85)`); g.addColorStop(.62, `rgba(${c},.25)`); g.addColorStop(1, `rgba(${c},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(o.x, o.y, o.r*1.6, 0, 7); ctx.fill();
+    if (o.kind === 'bad') { ctx.strokeStyle = 'rgba(40,0,6,.8)'; ctx.lineWidth = 3; const k = o.r*.32; ctx.beginPath(); ctx.moveTo(o.x-k,o.y-k); ctx.lineTo(o.x+k,o.y+k); ctx.moveTo(o.x+k,o.y-k); ctx.lineTo(o.x-k,o.y+k); ctx.stroke(); }
+  }
+  game.parts = game.parts.filter(p => { p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 300*dt; p.life -= dt*1.6;
+    if (p.life <= 0) return false; ctx.fillStyle = `rgba(${p.col},${p.life})`; ctx.beginPath(); ctx.arc(p.x, p.y, 2.5 + p.life*2, 0, 7); ctx.fill(); return true; });
+  ctx.restore();
+}
+
+/* ---------- drawing hands ---------- */
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function drawHands(){
+  for (const h of live()) {
+    if (h.pts && showSkel) {
+      ctx.strokeStyle = 'rgba(79,227,255,.55)'; ctx.lineWidth = 2; ctx.beginPath();
+      for (const [a,b] of BONES) { ctx.moveTo(h.pts[a].x, h.pts[a].y); ctx.lineTo(h.pts[b].x, h.pts[b].y); } ctx.stroke();
+      ctx.fillStyle = '#dff6ff'; for (const p of h.pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
+    }
+    if (!h.cursor || (h.mouse && mode === 'game' && !h.pinch && false)) continue;
+    const c = h.cursor, col = h.pinch ? '255,138,61' : '79,227,255';
+    ctx.save(); ctx.shadowColor = `rgb(${col})`; ctx.shadowBlur = 14;
+    ctx.strokeStyle = `rgba(${col},.95)`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(c.x, c.y, h.pinch ? 10 : 16, 0, 7); ctx.stroke();
+    if (h.pinch) { ctx.fillStyle = `rgba(${col},.6)`; ctx.fill(); }
+    ctx.restore();
+  }
+}
+
+/* ---------- modes, hints, keys ---------- */
+const HINTS = {
+  work: '<b>Pinch</b> a pane to move it. <b>Pinch it with both hands</b> and stretch to resize, or stretch far to open what is behind it. Drop on <b>Trash</b> to remove. <b>R</b> resets, <b>H</b> hides the skeleton.',
+  holo: '<b>Pinch and drag</b> with one hand to spin the hologram. <b>Pinch with both hands</b> and move them apart or together to zoom. Pinch the arrows to change model.',
+  lights: '<b>Clap</b>, then <b>snap</b>, then <b>point</b> at a light and hold still. Two hands brought together also counts as a clap. With a mouse you can click a light to test it.',
+  game: '<b>Orb Strike.</b> Pinch Start, then tap blue orbs with any fingertip. Quick hits build a combo. Avoid red.',
+};
+let hintT = 0;
+$('hint').onclick = () => { const h = $('hint'); if (h.classList.contains('min')) { h.classList.remove('min'); h.innerHTML = h.dataset.full; } else { h.dataset.full = h.innerHTML; h.classList.add('min'); h.textContent = '?'; } };
+function setMode(m){
+  mode = m; document.body.dataset.mode = m;
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  $('hint').innerHTML = HINTS[m] + (landmarker ? '' : ' <i>(No camera: press and drag with a finger or the mouse to pinch, use two fingers to stretch. Clap and Snap buttons stand in for sounds.)</i>');
+  for (const h of live()) { if (h.holding) release(h); h.used = true; }
+  const hint = $('hint'); hint.classList.remove('min'); clearTimeout(hintT);
+  if (innerWidth < 700) hintT = setTimeout(() => { hint.classList.add('min'); hint.dataset.full = hint.innerHTML; hint.textContent = '?'; }, 7000);
+  seq.stage = 'idle'; beep(500, .04);
+}
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+addEventListener('keydown', e => {
+  if (e.target.matches('input,textarea')) return;
+  const k = e.key.toLowerCase();
+  if ('1234'.includes(k) && k) setMode(['work','holo','lights','game'][+k-1]);
+  if (k === 'h') showSkel = !showSkel;
+  if (k === 'r' && mode === 'work') resetPanes();
+});
+addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId);
+  if (p) { p.x = e.clientX; p.y = e.clientY; }
+  else if (e.pointerType === 'mouse') ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY, down:false, point:false, type:'mouse', alive:true});
+});
+let lastPtrType = 'mouse';
+addEventListener('pointerdown', e => {
+  lastPtrType = e.pointerType;
+  const onCtl = !!e.target.closest('button') || (!!e.target.closest('.lamp') && e.pointerType === 'mouse');
+  const p = ptrs.get(e.pointerId) || {type:e.pointerType, alive:true};
+  Object.assign(p, {x:e.clientX, y:e.clientY, alive:true});
+  if (e.button === 2) p.point = true; else p.down = !onCtl;
+  if (onCtl && p.type !== 'mouse') return;   // let taps on buttons stay plain taps
+  ptrs.set(e.pointerId, p);
+});
+const lift = e => { const p = ptrs.get(e.pointerId); if (!p) return; if (e.button === 2) p.point = false; else p.down = false; if (p.type !== 'mouse') p.alive = false; };
+addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+addEventListener('contextmenu', e => e.preventDefault());
+document.documentElement.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') ptrs.delete(e.pointerId); });
+addEventListener('resize', layout);
+
+/* ---------- main loop ---------- */
+let prevT = performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt = Math.min(.05, (now - prevT)/1000); prevT = now;
+  let res = null;
+  if (landmarker && cam.readyState >= 2 && cam.currentTime !== lastVideoT) {
+    lastVideoT = cam.currentTime;
+    try { res = landmarker.detectForVideo(cam, now); } catch(e) { console.error(e); }
+    frames++;
+  }
+  if (res) readHands(res, now);
+  else for (const h of Object.values(hands)) if (!h.mouse) h.down = h.up = false;  // no new camera frame: no new edges
+  readPointers();
+  if (now - fpsT > 1000) { fps = landmarker ? frames : Math.round(1000/(dt*1000||16)); frames = 0; fpsT = now;
+    $('fps').textContent = fps + ' fps'; const n = live().filter(h => !h.mouse).length; $('handCount').textContent = n + (n === 1 ? ' hand' : ' hands'); }
+  for (const h of live()) if (!h.pinch) h.used = false;
+
+  ctx.clearRect(0, 0, W, H);
+  listen(now);
+  pinchButtons();
+  if (mode === 'work') workspace();
+  else if (mode === 'holo') holo.frame(now);
+  else if (mode === 'lights') lights(now);
+  else if (mode === 'game') playGame(now, dt);
+  drawHands();
+}
+
+/* ---------- boot ---------- */
+async function boot(useCam){
+  const err = $('err');
+  let stream = null;
+  if (useCam) {
+    err.textContent = 'Asking for camera and microphone…';
+    try { stream = await navigator.mediaDevices.getUserMedia({video:{width:1280, height:720, facingMode:'user'}, audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}}); }
+    catch(e) { try { stream = await navigator.mediaDevices.getUserMedia({video:{width:1280, height:720}}); } catch(e2) { err.textContent = 'The camera is blocked here (' + e2.message + '). Use “Try with touch or mouse”, or open the page from localhost or an https site.'; return; } }
+    cam.srcObject = new MediaStream(stream.getVideoTracks()); await cam.play();
+    err.textContent = 'Loading hand tracking model…';
+    try {
+      const files = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+      const opts = d => ({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate:d},
+        runningMode:'VIDEO', numHands:2, minHandDetectionConfidence:.6, minHandPresenceConfidence:.6, minTrackingConfidence:.5});
+      try { landmarker = await HandLandmarker.createFromOptions(files, opts('GPU')); }
+      catch(e) { landmarker = await HandLandmarker.createFromOptions(files, opts('CPU')); }
+    } catch(e) { err.textContent = 'Could not load hand tracking: ' + e.message; return; }
+  }
+  await startAudio(stream && stream.getAudioTracks().length ? new MediaStream(stream.getAudioTracks()) : null);
+  $('boot').remove();
+  layout(); resetPanes(); setMode('work');
+  requestAnimationFrame(loop);
+}
+$('simClap').onclick = () => { if (seq.stage === 'idle') onTransient(performance.now()); };
+$('simSnap').onclick = () => { if (seq.stage === 'awake') { seq.clapT = 0; onTransient(performance.now()); } };
+$('go').onclick = () => boot(true);
+$('mouseOnly').onclick = () => boot(false);
+layout();
+</script>
+</body>
+</html>
