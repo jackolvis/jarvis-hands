@@ -151,7 +151,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 
 /* ---------- settings you may want to tweak ---------- */
 const CFG = {
-  pinchOn: 0.28, pinchOff: 0.42,   // thumb–index distance ÷ palm size
+  pinchOn: 0.28, pinchOff: 0.42,   // thumb–index distance ÷ palm size (3D)
+  pinchFrames: 2,                  // frames a pinch must hold before it counts
   pullApart: 1.7,                  // two-hand stretch ratio that opens a pane's detail
   clapLevel: 0.06, clapOverFloor: 5, // mic loudness needed for a clap/snap
   seqAwakeMs: 4000, seqArmedMs: 6000, pointHoldMs: 500,
@@ -199,8 +200,14 @@ function readHands(res, now){
     if (h.pts && !h.gone) pts.forEach((p, j) => { p.x = h.pts[j].x*.35 + p.x*.65; p.y = h.pts[j].y*.35 + p.y*.65; });
     h.pts = pts; h.gone = false;
     h.size = dist(pts[0], pts[9]) || 1;
-    const pd = dist(pts[4], pts[8]) / h.size, was = h.pinch;
-    h.pinch = was ? pd < CFG.pinchOff : pd < CFG.pinchOn;
+    // measure the pinch in 3D (MediaPipe's world coordinates, in metres), so a thumb merely
+    // hidden behind the index finger when the hand turns sideways doesn't count as touching it
+    const w = res.worldLandmarks?.[i], d3 = (a,b) => Math.hypot(a.x-b.x, a.y-b.y, a.z-b.z);
+    const pd = w ? d3(w[4], w[8]) / (d3(w[0], w[9]) || 1) : dist(pts[4], pts[8]) / h.size, was = h.pinch;
+    const want = was ? pd < CFG.pinchOff : pd < CFG.pinchOn;
+    h.pinchFrames = want === was ? 0 : (h.pinchFrames || 0) + 1;   // change only after 2 frames in a row
+    h.pinch = h.pinchFrames >= CFG.pinchFrames ? want : was;
+    if (h.pinch !== was) h.pinchFrames = 0;
     h.down = h.pinch && !was; h.up = !h.pinch && was;
     h.cursor = mid(pts[4], pts[8]);
     h.ext = [8,12,16,20].map(t => dist(pts[0], pts[t]) > dist(pts[0], pts[t-2]) * 1.12);
