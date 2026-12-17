@@ -400,13 +400,15 @@ const holo = (() => {
   const names = Object.keys(builds); let idx = 0, model = null;
   const grid = new THREE.GridHelper(8, 16, C, C); grid.material.opacity = .12; grid.material.transparent = true; grid.position.y = -2.2; scene.add(grid);
   const root = new THREE.Group(); scene.add(root);
-  const st = {rx:.35, ry:0, vx:0, vy:.004, s:1, two:null, last:{}};
-  function show(i){ idx = (i + names.length) % names.length; if (model) root.remove(model); model = builds[names[idx]](); root.add(model); $('holoName').textContent = names[idx]; }
+  const st = {rx:.35, ry:0, vx:0, vy:.004, s:1, two:null, last:{}, acc:0, zTick:1, held:0};
+  function show(i){ if (model) sfx.sweep(i > idx ? 320 : 900, i > idx ? 900 : 320); idx = (i + names.length) % names.length; if (model) root.remove(model); model = builds[names[idx]](); root.add(model); $('holoName').textContent = names[idx]; }
   show(0);
   $('holoPrev').onclick = () => show(idx-1); $('holoNext').onclick = () => show(idx+1);
   function resize(){ renderer.setPixelRatio(devicePixelRatio || 1); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
   function frame(t){
     const ps = live().filter(h => h.pinch && !h.used);
+    if (ps.length !== st.held) { if (ps.length > st.held) beep(ps.length > 1 ? 260 : 190, .09, 'sine', .05); else beep(140, .08, 'sine', .035); st.held = ps.length; }
+    const s0 = st.s;
     if (ps.length >= 2) {
       const d = Math.max(30, dist(ps[0].cursor, ps[1].cursor));
       if (!st.two) st.two = {d0:d, s0:st.s}; st.s = clamp(st.two.s0 * d/st.two.d0, .4, 3);
@@ -419,6 +421,11 @@ const holo = (() => {
       } else { st.last = {}; st.vx *= .95; st.vy = st.vy*.97 + .004*.03; }
     }
     st.rx = clamp(st.rx + st.vx, -1.4, 1.4); st.ry += st.vy;
+    // detent ticks every ~12 degrees of turn (they slow down as it coasts), pitched zoom ticks, airy whoosh
+    const spin = Math.abs(st.vx) + Math.abs(st.vy);
+    if (spin > .006) { st.acc += spin; if (st.acc > .21) { st.acc = 0; sfx.tick(1500, Math.min(.022, .008 + spin*.15)); } }
+    if (Math.abs(st.s - st.zTick) > .07) { sfx.tick(520*Math.pow(st.s, .9), .025, .05); st.zTick = st.s; }
+    sfx.whoosh((spin > .006 ? spin : 0) + Math.abs(st.s - s0)*.6);
     root.rotation.set(st.rx, st.ry, 0); root.scale.setScalar(st.s);
     model.traverse(o => { if (o.userData.spin) o.rotation.y += .4; });
     const m = model.userData.moon; if (m) { m.position.set(Math.cos(t/1400)*2.9, Math.sin(t/2800)*.5, Math.sin(t/1400)*2.9); }
@@ -517,12 +524,41 @@ function listen(now){
   if (rms > Math.max(CFG.clapLevel, audio.floor*CFG.clapOverFloor) && pk > .25 && now - audio.lastT > 250) { audio.lastT = now; onTransient(now, 'mic'); }
   else audio.floor = audio.floor*.98 + rms*.02;
 }
+let soundOn = true;
 function beep(f=700, d=.05, type='sine', vol=.08){
-  const a = audio.ctx; if (!a) return;
+  const a = audio.ctx; if (!a || !soundOn) return;
   const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = f;
   g.gain.setValueAtTime(vol, a.currentTime); g.gain.exponentialRampToValueAtTime(.0001, a.currentTime + d);
   o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + d + .02);
 }
+
+/* faint map-style sounds for the hologram */
+const sfx = {
+  noise:null, gain:null, filt:null,
+  init(){
+    const a = audio.ctx; if (!a || this.noise) return;
+    const buf = a.createBuffer(1, a.sampleRate*2, a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random()*2 - 1;
+    this.noise = a.createBufferSource(); this.noise.buffer = buf; this.noise.loop = true;
+    this.filt = a.createBiquadFilter(); this.filt.type = 'bandpass'; this.filt.frequency.value = 500; this.filt.Q.value = .9;
+    this.gain = a.createGain(); this.gain.gain.value = 0;
+    this.noise.connect(this.filt).connect(this.gain).connect(a.destination); this.noise.start();
+  },
+  whoosh(speed){   // airy hiss that follows spin/zoom speed
+    this.init(); const a = audio.ctx; if (!a || !this.gain) return;
+    const g = soundOn ? Math.min(.035, speed*.25) : 0;
+    this.gain.gain.setTargetAtTime(g < .002 ? 0 : g, a.currentTime, .09);
+    this.filt.frequency.setTargetAtTime(350 + Math.min(speed*6000, 1600), a.currentTime, .09);
+  },
+  tick(f, vol=.018, d=.03){ beep(f*(0.97 + Math.random()*.06), d, 'triangle', vol); },
+  sweep(f0, f1, d=.25, vol=.025){
+    const a = audio.ctx; if (!a || !soundOn) return;
+    const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+    o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + d);
+    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .04); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + d + .02);
+  },
+};
 
 /* ---------- Orb Strike game ---------- */
 const game = {on:false, score:0, best:0, end:0, orbs:[], parts:[], nextSpawn:0, combo:0, lastHit:0, shake:0};
@@ -596,7 +632,7 @@ function drawHands(){
 /* ---------- modes, hints, keys ---------- */
 const HINTS = {
   work: '<b>Pinch</b> a pane to move it. <b>Pinch it with both hands</b> and stretch to resize, or stretch far to open what is behind it. Drop on <b>Trash</b> to remove. <b>R</b> resets, <b>H</b> hides the skeleton.',
-  holo: '<b>Pinch and drag</b> with one hand to spin the hologram. <b>Pinch with both hands</b> and move them apart or together to zoom. Pinch the arrows to change model.',
+  holo: '<b>Pinch and drag</b> with one hand to spin the hologram. <b>Pinch with both hands</b> and move them apart or together to zoom. Pinch the arrows to change model. <b>S</b> mutes sounds.',
   lights: '<b>Clap</b>, then <b>snap</b>, then <b>point</b> at a light and hold still. Two hands brought together also counts as a clap. With a mouse you can click a light to test it.',
   game: '<b>Orb Strike.</b> Pinch Start, then tap blue orbs with any fingertip. Quick hits build a combo. Avoid red.',
 };
@@ -609,7 +645,7 @@ function setMode(m){
   for (const h of live()) { if (h.holding) release(h); h.used = true; }
   const hint = $('hint'); hint.classList.remove('min'); clearTimeout(hintT);
   if (innerWidth < 700) hintT = setTimeout(() => { hint.classList.add('min'); hint.dataset.full = hint.innerHTML; hint.textContent = '?'; }, 7000);
-  seq.stage = 'idle'; beep(500, .04);
+  seq.stage = 'idle'; beep(500, .04); if (m !== 'holo') sfx.whoosh(0);
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 addEventListener('keydown', e => {
@@ -617,6 +653,7 @@ addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if ('1234'.includes(k) && k) setMode(['work','holo','lights','game'][+k-1]);
   if (k === 'h') showSkel = !showSkel;
+  if (k === 's') { soundOn = !soundOn; sfx.whoosh(0); }
   if (k === 'r' && mode === 'work') resetPanes();
 });
 addEventListener('pointermove', e => {
