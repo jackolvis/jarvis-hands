@@ -134,6 +134,7 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
 <div id="rangeUi" class="panel">
   <div class="big" id="rScore">0</div>
   <div id="rangeMsg">Free play. Sweep the laser through targets.</div>
+  <button id="rangeAim" data-pinch>Aim: fingertip</button>
   <button id="rangeStart" data-pinch>Start · 45 s</button>
 </div>
 
@@ -164,7 +165,7 @@ const CFG = {
   pinchFrames: 2,                  // frames a pinch must hold before it counts
   aimGain: 1.0,                    // how strongly the finger's tilt steers the beam
   beamSlack: 10,                   // extra screen pixels around targets that still count as touched by the beam
-  aimMode: 'finger',               // 'finger' = aim along the finger in 3D, 'tip' = straight out from the fingertip (A key switches)
+  aimMode: 'tip',                  // 'tip' = beam from the bottom of the screen through your fingertip (steady), 'finger' = along the finger's 3D angle (jumpier)
   pullApart: 1.7,                  // two-hand stretch ratio that opens a pane's detail
   clapLevel: 0.06, clapOverFloor: 5, // mic loudness needed for a clap/snap
   seqAwakeMs: 4000, seqArmedMs: 6000, pointHoldMs: 500,
@@ -515,7 +516,7 @@ const range = (() => {
     if (h.mouse) { o = new V3(0, -2.4, 3); d = toPlane(h.cursor.x, h.cursor.y, PZ).sub(o).normalize(); return {o, d}; }
     if (!h.w || !h.pts) return null;
     const tip = h.pts[8]; o = toPlane(tip.x, tip.y, HZ);
-    if (CFG.aimMode === 'tip') d = toPlane(tip.x, tip.y, PZ).sub(o).normalize();
+    if (CFG.aimMode === 'tip') { const q = toPlane(tip.x, tip.y, PZ); o = new V3(q.x*.25, -2.4, 3); d = q.sub(o).normalize(); }
     else {
       const a = h.w[5], b = h.w[8];
       d = new V3(-(b.x - a.x)*CFG.aimGain, -(b.y - a.y)*CFG.aimGain, b.z - a.z).normalize();
@@ -834,11 +835,13 @@ const HINTS = {
   work: '<b>Pinch</b> a pane to move it. <b>Pinch it with both hands</b> and stretch to resize, or stretch far to open what is behind it. Drop on <b>Trash</b> to remove. <b>R</b> resets, <b>H</b> hides the skeleton.',
   holo: '<b>Pinch and drag</b> with one hand to spin the hologram. <b>Pinch with both hands</b> and move them apart or together to zoom. Pinch the arrows to change model. <b>S</b> mutes sounds.',
   lights: '<b>Clap</b>, then <b>snap</b>, then <b>point</b> at a light and hold still. Two hands brought together also counts as a clap. With a mouse you can click a light to test it.',
-  range: '<b>Target Range.</b> Point your index finger (other fingers curled) and sweep the laser: any target it touches, including the faint part past the X, is destroyed. Quick chains build a combo. <b>A</b> switches aiming between finger direction and straight from the fingertip.',
+  range: '<b>Target Range.</b> Point your index finger (other fingers curled) and sweep the laser: any target it touches, including the faint part past the X, is destroyed. Quick chains build a combo. The <b>Aim</b> button (or <b>A</b>) switches between fingertip aiming, which is steady, and following the angle of your finger.',
   game: '<b>Orb Strike.</b> Pinch Start, then tap blue orbs with any fingertip. Quick hits build a combo. Avoid red.',
 };
 let hintT = 0;
 $('hint').onclick = () => { const h = $('hint'); if (h.classList.contains('min')) { h.classList.remove('min'); h.innerHTML = h.dataset.full; } else { h.dataset.full = h.innerHTML; h.classList.add('min'); h.textContent = '?'; } };
+function toggleAim(){ CFG.aimMode = CFG.aimMode === 'finger' ? 'tip' : 'finger'; $('rangeAim').textContent = 'Aim: ' + (CFG.aimMode === 'tip' ? 'fingertip' : 'finger angle'); sfx.tick(CFG.aimMode === 'tip' ? 900 : 1300, .03, .05); }
+$('rangeAim').onclick = toggleAim;
 function setMode(m){
   mode = m; document.body.dataset.mode = m;
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
@@ -853,7 +856,7 @@ addEventListener('keydown', e => {
   if (e.target.matches('input,textarea')) return;
   const k = e.key.toLowerCase();
   if ('12345'.includes(k) && k) setMode(['work','holo','lights','game','range'][+k-1]);
-  if (k === 'a' && mode === 'range') { CFG.aimMode = CFG.aimMode === 'finger' ? 'tip' : 'finger'; sfx.tick(CFG.aimMode === 'tip' ? 900 : 1300, .03, .05); }
+  if (k === 'a' && mode === 'range') toggleAim();
   if (k === 'h') showSkel = !showSkel;
   if (k === 's') { soundOn = !soundOn; sfx.whoosh(0); }
   if (k === 'r' && mode === 'work') resetPanes();
