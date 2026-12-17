@@ -106,7 +106,7 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
 <canvas id="fx"></canvas>
 
 <header>
-  <span class="brand">J.A.R.V.I.S. <small style="font-size:11px;color:var(--dim)">v9</small></span>
+  <span class="brand">J.A.R.V.I.S. <small style="font-size:11px;color:var(--dim)">v10</small></span>
   <nav id="modes">
     <button data-mode="work" data-pinch class="on">Workspace</button>
     <button data-mode="holo" data-pinch>Hologram</button>
@@ -163,7 +163,8 @@ const CFG = {
   pinchOn: 0.28, pinchOff: 0.42,   // thumb–index distance ÷ palm size (3D)
   pinchFrames: 2,                  // frames a pinch must hold before it counts
   beamSlack: 10,                   // extra screen pixels around targets that still count as touched by the beam
-  hammerDown: 0.38, hammerUp: 0.55, // finger gun: thumb tip–hand distance ÷ palm size that fires / re-cocks
+  hammerDown: 0.45, hammerUp: 0.60, // finger gun: thumb tip–hand distance ÷ palm size that always fires / re-cocks
+  trigDrop: 0.10, trigRise: 0.08,   // or a dip this far below the thumb's resting height fires, and a lift this far re-cocks (smaller = more sensitive)
   fireLag: 5,                      // shots use the aim from this many frames earlier, before the thumb jerked it
   pullApart: 1.7,                  // two-hand stretch ratio that opens a pane's detail
   clapLevel: 0.06, clapOverFloor: 5, // mic loudness needed for a clap/snap
@@ -589,14 +590,20 @@ const range = (() => {
     for (const h of live()) {
       const gun = h.mouse || (h.ext && h.ext[0] && !h.ext[1] && !h.ext[2] && !h.ext[3]);
       if (!gun) continue;
-      const L = lasers[h.key] || (lasers[h.key] = {hist:[], cocked:false, fireT:-1e9});
+      const L = lasers[h.key] || (lasers[h.key] = {hist:[], cocked:true, peak:null, low:null, fireT:-1e9});
       const beam = beamFor(h, L); if (!beam) continue;
       L.hist.push(beam); if (L.hist.length > 20) L.hist.shift();
       let fire = false;
       if (h.mouse) fire = h.down;
       else if (h.hammer != null) {
-        if (L.cocked && h.hammer < CFG.hammerDown) { L.cocked = false; fire = true; }
-        else if (!L.cocked && h.hammer > CFG.hammerUp) { L.cocked = true; sfx.tick(2600, .014, .02); }
+        const v = h.hammer;
+        if (L.cocked) {
+          L.peak = Math.max(L.peak ?? v, v);          // thumb's resting (highest) point since cocking
+          if (v < CFG.hammerDown || v < L.peak - CFG.trigDrop) { L.cocked = false; L.low = v; fire = true; }
+        } else {
+          L.low = Math.min(L.low ?? v, v);            // lowest point since firing
+          if (v > CFG.hammerUp || v > L.low + CFG.trigRise) { L.cocked = true; L.peak = v; sfx.tick(2600, .014, .02); }
+        }
       }
       // the shot uses the aim from a moment earlier, before the thumb moved the hand
       if (fire) shoot(L.hist[Math.max(0, L.hist.length - 1 - (h.mouse ? 0 : CFG.fireLag))], L, now);
