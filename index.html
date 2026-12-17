@@ -133,7 +133,7 @@ button.hot{transform:scale(1.07);border-color:var(--cy);box-shadow:0 0 18px rgba
 
 <div id="rangeUi" class="panel">
   <div class="big" id="rScore">0</div>
-  <div id="rangeMsg">Free play. Start a round to post a score.</div>
+  <div id="rangeMsg">Free play. Sweep the laser through targets.</div>
   <button id="rangeStart" data-pinch>Start · 45 s</button>
 </div>
 
@@ -162,9 +162,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.m
 const CFG = {
   pinchOn: 0.28, pinchOff: 0.42,   // thumb–index distance ÷ palm size (3D)
   pinchFrames: 2,                  // frames a pinch must hold before it counts
-  hammerDown: 0.38, hammerUp: 0.55, // finger gun: thumb tip–hand distance ÷ palm size that fires / re-cocks
   aimGain: 1.0,                    // how strongly the finger's tilt steers the beam
-  fireLag: 7,                      // shots use the aim from this many frames earlier, before the thumb jerked it
+  beamSlack: 10,                   // extra screen pixels around targets that still count as touched by the beam
   aimMode: 'finger',               // 'finger' = aim along the finger in 3D, 'tip' = straight out from the fingertip (A key switches)
   pullApart: 1.7,                  // two-hand stretch ratio that opens a pane's detail
   clapLevel: 0.06, clapOverFloor: 5, // mic loudness needed for a clap/snap
@@ -494,8 +493,8 @@ const range = (() => {
   function mkLaser(){
     const cyl = () => new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
     const L = {core:new THREE.Mesh(cyl(), basic(0xd8fbff, .95)), glow:new THREE.Mesh(cyl(), basic(C, .18)),
-      tail:new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, -1)]), new THREE.LineDashedMaterial({color:C, opacity:.32, dashSize:.3, gapSize:.22, ...add})),
-      marker:new THREE.Group(), flash:new THREE.Mesh(new THREE.SphereGeometry(.13, 12, 8), basic(O, 0)), hist:[], cocked:false, fireT:-1e9, kick:0};
+      tail:new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3(0, 0, -1)]), new THREE.LineDashedMaterial({color:C, dashSize:.3, gapSize:.22, ...add, opacity:.5})),
+      marker:new THREE.Group(), flash:new THREE.Mesh(new THREE.SphereGeometry(.13, 12, 8), basic(O, 0)), fireT:-1e9, kick:0};
     const xm = new THREE.LineBasicMaterial({color:0xffffff, opacity:.95, ...add});
     L.marker.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([new V3(-.18,-.18,0), new V3(-.06,-.06,0), new V3(.18,.18,0), new V3(.06,.06,0), new V3(-.18,.18,0), new V3(-.06,.06,0), new V3(.18,-.18,0), new V3(.06,-.06,0)]), xm));
     L.ring = new THREE.Line(circle(.24), new THREE.LineBasicMaterial({color:C, opacity:.7, ...add})); L.marker.add(L.ring);
@@ -527,7 +526,7 @@ const range = (() => {
   }
 
   // shots, scoring, effects
-  const stats = {on:false, end:0, score:0, shots:0, hits:0, streak:0, best:0};
+  const stats = {on:false, end:0, score:0, hits:0, streak:0, lastHit:0, best:0};
   try { stats.best = +localStorage.getItem('jarvisRangeBest') || 0; } catch(e) {}
   for (let i = 0; i < 6; i++) targets.push({alive:false, respawn:0});
   const bursts = [], pops = [];
@@ -538,26 +537,22 @@ const range = (() => {
     const pts = new THREE.Points(g, new THREE.PointsMaterial({color, size:.09, opacity:1, ...add})); scene.add(pts);
     bursts.push({pts, vel, life:1});
   }
-  function shoot(a, L, now){
-    const p = hitOf(a); stats.shots++; L.fireT = now; L.kick = 1; sfx.zap();
-    let best = null, bd = Infinity;
-    for (const t of targets) if (t.alive) { const d = Math.hypot(p.x - t.g.position.x, p.y - t.g.position.y); if (d < t.r*t.g.scale.x && d < bd) { bd = d; best = t; } }
-    const sp = p.clone().project(camera), sx = (sp.x + 1)/2*W, sy = (1 - sp.y)/2*H;
-    if (best) {
-      const ring = bd < best.r*.33 ? 100 : bd < best.r*.66 ? 50 : 25;
-      stats.streak++; stats.hits++;
-      const pts = Math.round(ring * (1 + Math.min(stats.streak - 1, 10)*.1)); stats.score += pts;
-      best.alive = false; best.respawn = now + 450; best.g.visible = false;
-      burst(best.g.position, ring === 100 ? 0xffffff : ring === 50 ? O : C, ring === 100 ? 70 : 44, ring === 100 ? 6.5 : 5);
-      pops.push({x:sx, y:sy, text:(ring === 100 ? 'BULLSEYE +' : '+') + pts, life:1, col: ring === 100 ? '255,255,255' : ring === 50 ? '255,138,61' : '79,227,255'});
-      if (ring === 100) { beep(1320, .12, 'triangle', .06); beep(1980, .18, 'sine', .04); } else beep(ring === 50 ? 1100 : 880, .09, 'triangle', .05);
-    } else {
-      stats.streak = 0; burst(p, C, 12, 1.6); beep(120, .07, 'sine', .05);
-      pops.push({x:sx, y:sy, text:'miss', life:.8, col:'143,179,196'});
-    }
+  const scr = v => { const q = v.clone().project(camera); return {x:(q.x + 1)/2*W, y:(1 - q.y)/2*H}; };
+  function segDist(c, a, b){
+    const vx = b.x - a.x, vy = b.y - a.y, L2 = vx*vx + vy*vy || 1, t = clamp(((c.x - a.x)*vx + (c.y - a.y)*vy)/L2, 0, 1);
+    return Math.hypot(c.x - a.x - t*vx, c.y - a.y - t*vy);
+  }
+  function destroy(t, L, now){
+    stats.streak = now - stats.lastHit < 1500 ? stats.streak + 1 : 1; stats.lastHit = now; stats.hits++;
+    const pts = Math.round(100 * (1 + Math.min(stats.streak - 1, 10)*.1)); stats.score += pts;
+    t.alive = false; t.respawn = now + 450; t.g.visible = false; L.fireT = now; L.kick = 1;
+    burst(t.g.position, stats.streak > 2 ? 0xffffff : O, 50, 5.5);
+    const c = scr(t.g.position);
+    pops.push({x:c.x, y:c.y, text:'+' + pts + (stats.streak > 1 ? '  ×' + stats.streak : ''), life:1, col: stats.streak > 2 ? '255,255,255' : '255,138,61'});
+    sfx.zap(); beep(880*Math.pow(1.06, Math.min(stats.streak - 1, 12)), .1, 'triangle', .05);
   }
   $('rangeStart').onclick = () => {
-    Object.assign(stats, {on:true, end:performance.now() + 45000, score:0, shots:0, hits:0, streak:0});
+    Object.assign(stats, {on:true, end:performance.now() + 45000, score:0, hits:0, streak:0, lastHit:0});
     targets.forEach(t => { t.alive = false; t.respawn = 0; if (t.g) t.g.visible = false; });
     $('rangeStart').textContent = 'Restart'; beep(520, .1, 'triangle');
   };
@@ -572,11 +567,11 @@ const range = (() => {
     if (stats.on && now > stats.end) {
       stats.on = false;
       if (stats.score > stats.best) { stats.best = stats.score; try { localStorage.setItem('jarvisRangeBest', stats.best); } catch(e) {} }
-      $('rangeMsg').textContent = `Round over: ${stats.score} points, ${stats.shots ? Math.round(stats.hits/stats.shots*100) : 0}% accuracy. Best ${stats.best}.`;
+      $('rangeMsg').textContent = `Round over: ${stats.score} points, ${stats.hits} targets destroyed. Best ${stats.best}.`;
       beep(300, .3, 'triangle');
     } else {
-      const acc = stats.shots ? Math.round(stats.hits/stats.shots*100) + '%' : '–';
-      $('rangeMsg').textContent = (stats.on ? Math.ceil((stats.end - now)/1000) + ' s left · ' : 'Free play · ') + `${stats.hits}/${stats.shots} hits · ${acc} · streak ${stats.streak} · best ${stats.best}`;
+      if (now - stats.lastHit > 1500) stats.streak = 0;
+      $('rangeMsg').textContent = (stats.on ? Math.ceil((stats.end - now)/1000) + ' s left · ' : 'Free play · ') + `${stats.hits} destroyed · combo ×${stats.streak} · best ${stats.best}`;
     }
     $('rScore').textContent = stats.score;
     // targets
@@ -594,15 +589,14 @@ const range = (() => {
       const L = lasers[h.key] || (lasers[h.key] = mkLaser());
       const a = aimFor(h, L); if (!a) continue;
       seen.add(h.key);
-      L.hist.push(a); if (L.hist.length > 20) L.hist.shift();
-      let fire = false;
-      if (h.mouse) fire = h.down;
-      else if (h.hammer != null) {
-        if (L.cocked && h.hammer < CFG.hammerDown) { L.cocked = false; fire = true; }
-        else if (!L.cocked && h.hammer > CFG.hammerUp) { L.cocked = true; sfx.tick(2600, .014, .02); }
+      // line of sight: anything the beam crosses on screen, past the X marker too, is destroyed
+      const p = hitOf(a), s0 = scr(a.o), s1 = scr(p.clone().addScaledVector(a.d, 30));
+      let over = false;
+      for (const t of targets) {
+        if (!t.alive || now - t.born < 180) continue;
+        const c = scr(t.g.position), e = scr(t.g.position.clone().add(new V3(t.r*t.g.scale.x, 0, 0)));
+        if (segDist(c, s0, s1) < Math.hypot(e.x - c.x, e.y - c.y) + CFG.beamSlack) { destroy(t, L, now); over = true; }
       }
-      if (fire) shoot(L.hist[Math.max(0, L.hist.length - 1 - (h.mouse ? 0 : CFG.fireLag))], L, now);
-      const p = hitOf(a), over = targets.some(t => t.alive && Math.hypot(p.x - t.g.position.x, p.y - t.g.position.y) < t.r*t.g.scale.x);
       const f = clamp(1 - (now - L.fireT)/140, 0, 1);
       seg(L.core, a.o, p, .011 + f*.03); seg(L.glow, a.o, p, .045 + f*.08);
       L.core.material.color.setHex(f > 0 ? 0xffd2a8 : 0xd8fbff); L.glow.material.color.setHex(f > 0 ? O : C);
@@ -826,9 +820,6 @@ function drawHands(){
       for (const [a,b] of BONES) { ctx.moveTo(h.pts[a].x, h.pts[a].y); ctx.lineTo(h.pts[b].x, h.pts[b].y); } ctx.stroke();
       ctx.fillStyle = '#dff6ff'; for (const p of h.pts) { ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill(); }
     }
-    if (h.pts && showSkel && mode === 'range' && h.hammer != null) {
-      ctx.fillStyle = 'rgba(223,246,255,.8)'; ctx.font = '12px Inter, sans-serif'; ctx.fillText('hammer ' + h.hammer.toFixed(2), h.pts[0].x + 14, h.pts[0].y + 18);
-    }
     if (!h.cursor || (mode === 'range' && !h.mouse)) continue;
     const c = h.cursor, col = h.pinch ? '255,138,61' : '79,227,255';
     ctx.save(); ctx.shadowColor = `rgb(${col})`; ctx.shadowBlur = 14;
@@ -843,7 +834,7 @@ const HINTS = {
   work: '<b>Pinch</b> a pane to move it. <b>Pinch it with both hands</b> and stretch to resize, or stretch far to open what is behind it. Drop on <b>Trash</b> to remove. <b>R</b> resets, <b>H</b> hides the skeleton.',
   holo: '<b>Pinch and drag</b> with one hand to spin the hologram. <b>Pinch with both hands</b> and move them apart or together to zoom. Pinch the arrows to change model. <b>S</b> mutes sounds.',
   lights: '<b>Clap</b>, then <b>snap</b>, then <b>point</b> at a light and hold still. Two hands brought together also counts as a clap. With a mouse you can click a light to test it.',
-  range: '<b>Target Range.</b> Make a finger gun: index finger out, other fingers curled, thumb up. Aim with your finger, drop your thumb onto your hand to fire, lift it to cock again. Centre ring 100, middle 50, outer 25; hit streaks add a bonus. <b>A</b> switches aiming between finger direction and straight from the fingertip.',
+  range: '<b>Target Range.</b> Point your index finger (other fingers curled) and sweep the laser: any target it touches, including the faint part past the X, is destroyed. Quick chains build a combo. <b>A</b> switches aiming between finger direction and straight from the fingertip.',
   game: '<b>Orb Strike.</b> Pinch Start, then tap blue orbs with any fingertip. Quick hits build a combo. Avoid red.',
 };
 let hintT = 0;
